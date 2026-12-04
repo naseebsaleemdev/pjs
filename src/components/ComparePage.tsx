@@ -83,8 +83,8 @@ export function ComparePage({
     },
     {
       key: 'year',
-      label: 'Registration Year / Month',
-      getValue: (v) => `${v.year}/${String(v.month).padStart(2, '0')}`,
+      label: 'Registration Year',
+      getValue: (v) => String(v.year),
       getBestId: () => newestYearId,
       mono: true,
     },
@@ -153,11 +153,6 @@ export function ComparePage({
       label: 'Shipping Volume',
       getValue: (v) => `${v.m3Volume} m³`,
       mono: true,
-    },
-    {
-      key: 'inspection',
-      label: 'Pre-Export Inspection',
-      getValue: (v) => v.inspectionAgency,
     },
   ];
 

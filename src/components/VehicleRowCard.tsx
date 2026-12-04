@@ -636,7 +636,7 @@ export function VehicleRowCard({
                     Grade {vehicle.auctionGrade}
                   </dd>
                   <dt className="text-[10.5px] text-slate-400 leading-tight mt-0.5 truncate">
-                    {vehicle.inspectionAgency} Grade
+                    Auction Grade
                   </dt>
                 </div>
               </div>
@@ -648,9 +648,9 @@ export function VehicleRowCard({
         <dl className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-[12px]">
           <div className="space-y-1">
             <div className="flex items-baseline gap-2">
-              <dt className="w-24 shrink-0 text-slate-500">Registration:</dt>
+              <dt className="w-24 shrink-0 text-slate-500">Reg. Year:</dt>
               <dd className="font-bold text-slate-900 tabular-nums">
-                {vehicle.year} / {String(vehicle.month).padStart(2, '0')}
+                {vehicle.year}
               </dd>
             </div>
             <div className="flex items-baseline gap-2">

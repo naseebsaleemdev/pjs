@@ -221,8 +221,8 @@ export function VehicleSinglePage({
       valB: vehicle.chassisCode,
     },
     {
-      labelA: 'Reg. Year / Month',
-      valA: `${vehicle.year} / ${String(vehicle.month).padStart(2, '0')}`,
+      labelA: 'Reg. Year',
+      valA: String(vehicle.year),
       labelB: 'Mileage',
       valB: `${vehicle.mileageKm.toLocaleString()} km`,
     },
@@ -258,9 +258,9 @@ export function VehicleSinglePage({
     },
     {
       labelA: 'Auction Grade',
-      valA: `Grade ${vehicle.auctionGrade} (Ext ${vehicle.exteriorGrade} / Int ${vehicle.interiorGrade})`,
-      labelB: 'Inspection Agency',
-      valB: `${vehicle.inspectionAgency} Verified`,
+      valA: `Grade ${vehicle.auctionGrade}`,
+      labelB: 'Ext / Int Grade',
+      valB: `Ext ${vehicle.exteriorGrade} / Int ${vehicle.interiorGrade}`,
     },
     {
       labelA: 'Availability',
@@ -785,7 +785,7 @@ export function VehicleSinglePage({
               {vehicle.inspectorNote}
             </p>
             <p className="text-xs text-slate-500 pt-1">
-              Includes verified Export Certificate (Yushutsu Massho), {vehicle.inspectionAgency} pre-shipment odometer/radiation inspection, and Bill of Lading via DHL courier.
+              Includes verified Export Certificate (Yushutsu Massho), pre-shipment odometer/radiation inspection, and Bill of Lading via DHL courier.
             </p>
           </div>
         </div>
@@ -1056,7 +1056,7 @@ export function VehicleSinglePage({
                     <span className="font-mono tabular-nums">${cif.freightUsd.toLocaleString()}</span>
                   </div>
                   <div className="flex justify-between text-slate-600">
-                    <span>{vehicle.inspectionAgency} Inspection Fee</span>
+                    <span>Pre-Export Inspection Fee</span>
                     <span className="font-mono tabular-nums">${cif.inspectionFeeUsd.toLocaleString()}</span>
                   </div>
                   <div className="flex justify-between text-slate-600">

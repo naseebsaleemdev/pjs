@@ -410,15 +410,9 @@ export function ChassisCheckPage({
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Reg. Year / Month</dt>
+                  <dt className="text-slate-500">Reg. Year</dt>
                   <dd className="font-mono font-semibold text-slate-950 mt-0.5 tabular-nums">
-                    {matchedVehicle.year} / {String(matchedVehicle.month).padStart(2, '0')}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500">Inspection Agency</dt>
-                  <dd className="font-semibold text-slate-950 mt-0.5">
-                    {matchedVehicle.inspectionAgency} Certified
+                    {matchedVehicle.year}
                   </dd>
                 </div>
                 <div>

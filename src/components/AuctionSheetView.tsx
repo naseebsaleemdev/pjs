@@ -142,7 +142,6 @@ export function VehicleInformationSheetDocument({
     sheet.comments?.trim() ||
     vehicle.inspectorNote?.trim() ||
     'Clean Japanese export condition verified at yard.';
-  const monthStr = String(vehicle.month || 1).padStart(2, '0');
   const dimsText =
     sheet.lengthCm || sheet.widthCm || sheet.heightCm
       ? {
@@ -170,7 +169,6 @@ export function VehicleInformationSheetDocument({
               </div>
               <div className="flex-1 flex flex-col justify-center py-1.5 font-sans font-bold text-[#DC2626] text-sm sm:text-base leading-tight tabular-nums">
                 <span>{vehicle.year}</span>
-                <span>/{monthStr}</span>
               </div>
             </div>
             <div className="col-span-4 border-r border-slate-700 flex flex-col">
@@ -451,7 +449,6 @@ export function AuctionSheetThumbnail({
   onClick: () => void;
 }) {
   const sheet = vehicle.auctionSheet;
-  const monthStr = String(vehicle.month || 1).padStart(2, '0');
 
   return (
     <button
@@ -463,7 +460,7 @@ export function AuctionSheetThumbnail({
       <div className="w-full border border-slate-600 text-[5px] leading-none text-slate-800">
         <div className="grid grid-cols-4 border-b border-slate-600">
           <div className="col-span-1 border-r border-slate-600 p-0.5 text-center font-bold text-[#DC2626]">
-            {vehicle.year}/{monthStr}
+            {vehicle.year}
           </div>
           <div className="col-span-2 border-r border-slate-600 p-0.5 text-center font-bold text-[#DC2626] truncate uppercase">
             {vehicle.model}
@@ -522,7 +519,7 @@ export function AuctionSheetModal({
       >
         <div className="flex items-center justify-between gap-3 mb-3 pb-2.5 border-b border-slate-200 print:hidden">
           <span className="font-mono text-xs text-slate-500">
-            Stock No. {vehicle.stockNo} · {vehicle.inspectionAgency} Verified
+            Stock No. {vehicle.stockNo}
           </span>
           <div className="flex items-center gap-2">
             <button

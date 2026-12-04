@@ -314,7 +314,6 @@ export function AdminPortalPage({
   );
   // Auction Sheet Generator State
   const [trim, setTrim] = useState('');
-  const [regMonth, setRegMonth] = useState(1);
   const [sheetEnabled, setSheetEnabled] = useState(true);
   const [sheetModelType, setSheetModelType] = useState('');
   const [sheetColorNo, setSheetColorNo] = useState('');
@@ -789,7 +788,6 @@ export function AdminPortalPage({
     setMake('Toyota');
     setModel('');
     setTrim('');
-    setRegMonth(1);
     setChassisCode('');
     setColor('Pearl White');
     setPortArrivalDate('');
@@ -821,7 +819,6 @@ export function AdminPortalPage({
     setMake(v.make);
     setModel(v.model);
     setTrim(v.trim || '');
-    setRegMonth(v.month || 1);
     setStockNo(v.stockNo);
     setYear(v.year);
     setBodyType(v.bodyType);
@@ -1097,7 +1094,7 @@ export function AdminPortalPage({
       model: model.trim(),
       trim: trim.trim(),
       year: Number(year),
-      month: Math.min(12, Math.max(1, Math.round(Number(regMonth) || 1))),
+      month: existingEditingVehicle?.month ?? 1,
       bodyType,
       chassisCode: chassisCode.trim().toUpperCase(),
       engineCc: Number(engineCc),
@@ -2944,20 +2941,6 @@ export function AdminPortalPage({
                           />
                         </div>
                         <div>
-                          <label htmlFor="sheet-month" className="block text-[11px] font-semibold text-slate-700 mb-1">
-                            Reg. Month (1–12)
-                          </label>
-                          <input
-                            id="sheet-month"
-                            type="number"
-                            min={1}
-                            max={12}
-                            value={regMonth}
-                            onChange={(e) => setRegMonth(Number(e.target.value))}
-                            className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
-                          />
-                        </div>
-                        <div>
                           <label htmlFor="sheet-model-type" className="block text-[11px] font-semibold text-slate-700 mb-1">
                             Model Type Code
                           </label>
@@ -3161,7 +3144,7 @@ export function AdminPortalPage({
                               model: model || 'Model Name',
                               trim,
                               year: Number(year) || 2022,
-                              month: Number(regMonth) || 1,
+                              month: 1,
                               bodyType,
                               chassisCode: (chassisCode || 'ZVW50-0000000').toUpperCase(),
                               engineCc: Number(engineCc) || 1800,

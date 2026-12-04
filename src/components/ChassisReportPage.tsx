@@ -727,9 +727,9 @@ export function ChassisReportPage({
               </dd>
             </div>
             <div>
-              <dt className="text-slate-500">Reg. Year / Month</dt>
+              <dt className="text-slate-500">Reg. Year</dt>
               <dd className="font-mono font-semibold text-slate-950 mt-0.5 tabular-nums">
-                {activeReport.year} / {String(activeReport.month).padStart(2, '0')}
+                {activeReport.year}
               </dd>
             </div>
             <div>
