@@ -65,6 +65,46 @@ service cloud.firestore {
       );
     }
 
+    function isValidAuctionPanelMarks(marks) {
+      return marks is map &&
+        marks.keys().hasOnly([
+          'frontBumper', 'hood', 'windshield', 'roof', 'rearTrunk',
+          'leftFront', 'leftRear', 'rightFront', 'rightRear'
+        ]) &&
+        (!('frontBumper' in marks) || (marks.frontBumper is string && marks.frontBumper.size() <= 12)) &&
+        (!('hood' in marks) || (marks.hood is string && marks.hood.size() <= 12)) &&
+        (!('windshield' in marks) || (marks.windshield is string && marks.windshield.size() <= 12)) &&
+        (!('roof' in marks) || (marks.roof is string && marks.roof.size() <= 12)) &&
+        (!('rearTrunk' in marks) || (marks.rearTrunk is string && marks.rearTrunk.size() <= 12)) &&
+        (!('leftFront' in marks) || (marks.leftFront is string && marks.leftFront.size() <= 12)) &&
+        (!('leftRear' in marks) || (marks.leftRear is string && marks.leftRear.size() <= 12)) &&
+        (!('rightFront' in marks) || (marks.rightFront is string && marks.rightFront.size() <= 12)) &&
+        (!('rightRear' in marks) || (marks.rightRear is string && marks.rightRear.size() <= 12));
+    }
+
+    function isValidAuctionSheet(sheet) {
+      return sheet is map &&
+        sheet.keys().hasOnly([
+          'enabled', 'modelType', 'colorNo', 'interiorColor', 'airconCode',
+          'meterNote', 'history', 'syaken', 'recycleFee',
+          'lengthCm', 'widthCm', 'heightCm', 'comments', 'panelMarks'
+        ]) &&
+        (!('enabled' in sheet) || sheet.enabled is bool) &&
+        (!('modelType' in sheet) || (sheet.modelType is string && sheet.modelType.size() <= 40)) &&
+        (!('colorNo' in sheet) || (sheet.colorNo is string && sheet.colorNo.size() <= 20)) &&
+        (!('interiorColor' in sheet) || (sheet.interiorColor is string && sheet.interiorColor.size() <= 40)) &&
+        (!('airconCode' in sheet) || (sheet.airconCode is string && sheet.airconCode.size() <= 20)) &&
+        (!('meterNote' in sheet) || (sheet.meterNote is string && sheet.meterNote.size() <= 30)) &&
+        (!('history' in sheet) || (sheet.history is string && sheet.history.size() <= 40)) &&
+        (!('syaken' in sheet) || (sheet.syaken is string && sheet.syaken.size() <= 30)) &&
+        (!('recycleFee' in sheet) || (sheet.recycleFee is string && sheet.recycleFee.size() <= 30)) &&
+        (!('lengthCm' in sheet) || (sheet.lengthCm is number && sheet.lengthCm >= 0 && sheet.lengthCm <= 2000)) &&
+        (!('widthCm' in sheet) || (sheet.widthCm is number && sheet.widthCm >= 0 && sheet.widthCm <= 500)) &&
+        (!('heightCm' in sheet) || (sheet.heightCm is number && sheet.heightCm >= 0 && sheet.heightCm <= 500)) &&
+        (!('comments' in sheet) || (sheet.comments is string && sheet.comments.size() <= 1500)) &&
+        (!('panelMarks' in sheet) || isValidAuctionPanelMarks(sheet.panelMarks));
+    }
+
     function isValidVehicle(data) {
       return data.keys().hasAll([
         'id', 'stockNo', 'make', 'model', 'trim', 'year', 'month', 'bodyType',
@@ -81,7 +121,7 @@ service cloud.firestore {
         'portBalancePort', 'portArrivalDate', 'vesselName', 'trackingStage',
         'portShippingMethod', 'depositUsd', 'portBalanceUsd', 'fobUsd', 'discountPct',
         'm3Volume', 'imageUrl', 'galleryImages', 'photoCount', 'inspectionAgency',
-        'features', 'inspectorNote', 'availability', 'updatedAt'
+        'features', 'inspectorNote', 'availability', 'auctionSheet', 'updatedAt'
       ]) &&
       isValidId(data.id) &&
       data.stockNo is string && data.stockNo.size() >= 1 && data.stockNo.size() <= 40 &&
@@ -130,6 +170,7 @@ service cloud.firestore {
       (data.features.size() == 0 || data.features[0] is string) &&
       data.inspectorNote is string && data.inspectorNote.size() <= 2000 &&
       data.availability in ['Ready to Ship', 'New Arrival', 'Port Balance'] &&
+      (!('auctionSheet' in data) || isValidAuctionSheet(data.auctionSheet)) &&
       data.updatedAt == request.time;
     }
 

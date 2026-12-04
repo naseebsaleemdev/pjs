@@ -49,6 +49,7 @@
         "features": { "type": "array" },
         "inspectorNote": { "type": "string", "maxLength": 2000 },
         "availability": { "type": "string", "enum": ["Ready to Ship", "New Arrival", "Port Balance"] },
+        "auctionSheet": { "type": "object", "description": "Optional generated Japanese Vehicle Information Sheet metadata and panel marks" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [

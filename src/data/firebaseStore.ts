@@ -30,6 +30,7 @@ import {
   staffLoginIdToEmail,
 } from '../firebase';
 import {
+  AuctionSheetPanelMarks,
   BlogPost,
   ChassisInspectionReport,
   MAX_VEHICLE_GALLERY_PHOTOS,
@@ -37,6 +38,7 @@ import {
   QueryStatus,
   StaffRole,
   Vehicle,
+  VehicleAuctionSheet,
 } from '../types/vehicle';
 
 export interface CloudAdminRecord {
@@ -354,6 +356,72 @@ function sanitizeVehicleDocPayload(
   if (typeof vehicle.discountPct === 'number' && Number.isFinite(vehicle.discountPct)) {
     payload.discountPct = Math.min(95, Math.max(0, vehicle.discountPct));
   }
+  if (vehicle.auctionSheet && typeof vehicle.auctionSheet === 'object') {
+    const rawSheet = vehicle.auctionSheet;
+    const sheetPayload: Record<string, unknown> = {
+      enabled: rawSheet.enabled !== false,
+    };
+    if (rawSheet.modelType && rawSheet.modelType.trim()) {
+      sheetPayload.modelType = rawSheet.modelType.trim().slice(0, 40);
+    }
+    if (rawSheet.colorNo && rawSheet.colorNo.trim()) {
+      sheetPayload.colorNo = rawSheet.colorNo.trim().slice(0, 20);
+    }
+    if (rawSheet.interiorColor && rawSheet.interiorColor.trim()) {
+      sheetPayload.interiorColor = rawSheet.interiorColor.trim().slice(0, 40);
+    }
+    if (rawSheet.airconCode && rawSheet.airconCode.trim()) {
+      sheetPayload.airconCode = rawSheet.airconCode.trim().slice(0, 20);
+    }
+    if (rawSheet.meterNote && rawSheet.meterNote.trim()) {
+      sheetPayload.meterNote = rawSheet.meterNote.trim().slice(0, 30);
+    }
+    if (rawSheet.history && rawSheet.history.trim()) {
+      sheetPayload.history = rawSheet.history.trim().slice(0, 40);
+    }
+    if (rawSheet.syaken && rawSheet.syaken.trim()) {
+      sheetPayload.syaken = rawSheet.syaken.trim().slice(0, 30);
+    }
+    if (rawSheet.recycleFee && rawSheet.recycleFee.trim()) {
+      sheetPayload.recycleFee = rawSheet.recycleFee.trim().slice(0, 30);
+    }
+    if (typeof rawSheet.lengthCm === 'number' && Number.isFinite(rawSheet.lengthCm)) {
+      sheetPayload.lengthCm = Math.min(2000, Math.max(0, Math.round(rawSheet.lengthCm)));
+    }
+    if (typeof rawSheet.widthCm === 'number' && Number.isFinite(rawSheet.widthCm)) {
+      sheetPayload.widthCm = Math.min(500, Math.max(0, Math.round(rawSheet.widthCm)));
+    }
+    if (typeof rawSheet.heightCm === 'number' && Number.isFinite(rawSheet.heightCm)) {
+      sheetPayload.heightCm = Math.min(500, Math.max(0, Math.round(rawSheet.heightCm)));
+    }
+    if (rawSheet.comments && rawSheet.comments.trim()) {
+      sheetPayload.comments = rawSheet.comments.trim().slice(0, 1500);
+    }
+    if (rawSheet.panelMarks && typeof rawSheet.panelMarks === 'object') {
+      const allowedPanels: (keyof AuctionSheetPanelMarks)[] = [
+        'frontBumper',
+        'hood',
+        'windshield',
+        'roof',
+        'rearTrunk',
+        'leftFront',
+        'leftRear',
+        'rightFront',
+        'rightRear',
+      ];
+      const sanitizedMarks: Record<string, string> = {};
+      for (const panelKey of allowedPanels) {
+        const markVal = rawSheet.panelMarks[panelKey];
+        if (typeof markVal === 'string' && markVal.trim()) {
+          sanitizedMarks[panelKey] = markVal.trim().slice(0, 12);
+        }
+      }
+      if (Object.keys(sanitizedMarks).length > 0) {
+        sheetPayload.panelMarks = sanitizedMarks;
+      }
+    }
+    payload.auctionSheet = sheetPayload;
+  }
 
   return payload;
 }
@@ -419,6 +487,9 @@ function docDataToVehicle(raw: Record<string, unknown>, id: string): Vehicle {
     inspectorNote: String(raw.inspectorNote || ''),
     availability:
       (raw.availability as Vehicle['availability']) || 'Ready to Ship',
+    ...(raw.auctionSheet && typeof raw.auctionSheet === 'object'
+      ? { auctionSheet: raw.auctionSheet as VehicleAuctionSheet }
+      : {}),
   };
 }
 

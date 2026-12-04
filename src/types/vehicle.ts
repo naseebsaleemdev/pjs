@@ -227,6 +227,36 @@ export interface Vehicle {
   features: string[];
   inspectorNote: string;
   availability: 'Ready to Ship' | 'New Arrival' | 'Port Balance';
+  auctionSheet?: VehicleAuctionSheet;
+}
+
+export interface AuctionSheetPanelMarks {
+  frontBumper?: string;
+  hood?: string;
+  windshield?: string;
+  roof?: string;
+  rearTrunk?: string;
+  leftFront?: string;
+  leftRear?: string;
+  rightFront?: string;
+  rightRear?: string;
+}
+
+export interface VehicleAuctionSheet {
+  enabled?: boolean;
+  modelType?: string;
+  colorNo?: string;
+  interiorColor?: string;
+  airconCode?: string;
+  meterNote?: string;
+  history?: string;
+  syaken?: string;
+  recycleFee?: string;
+  lengthCm?: number;
+  widthCm?: number;
+  heightCm?: number;
+  comments?: string;
+  panelMarks?: AuctionSheetPanelMarks;
 }
 
 export type PortRegion =

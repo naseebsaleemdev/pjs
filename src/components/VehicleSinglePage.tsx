@@ -13,7 +13,6 @@ import {
   GitCompareArrows,
   Heart,
   Lock,
-  MapPin,
   Printer,
   Ship,
   X,
@@ -23,6 +22,8 @@ import {
   resolveVehicleCarOptions,
 } from '../data/carOptions';
 import { fetchVehicleGalleryFromFirestore } from '../data/firebaseStore';
+import { AuctionSheetModal, AuctionSheetThumbnail } from './AuctionSheetView';
+import { CarOptionDiagram } from './CarOptionDiagram';
 import { calculateVehicleCif, DESTINATION_PORTS } from '../data/ports';
 import {
   DestinationPort,
@@ -115,6 +116,7 @@ export function VehicleSinglePage({
   const [imgError, setImgError] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [activeOptionInfo, setActiveOptionInfo] = useState<string | null>(null);
+  const [isAuctionSheetOpen, setIsAuctionSheetOpen] = useState(false);
   const carOptionsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -123,6 +125,7 @@ export function VehicleSinglePage({
     setIsLightboxOpen(false);
     setCloudGallery(null);
     setActiveOptionInfo(null);
+    setIsAuctionSheetOpen(false);
 
     let cancelled = false;
     fetchVehicleGalleryFromFirestore(vehicle.id)
@@ -553,6 +556,23 @@ export function VehicleSinglePage({
                 ))}
               </div>
             )}
+
+            {vehicle.auctionSheet?.enabled !== false && (
+              <div className="px-4 py-3 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-slate-900">
+                    Auction sheet notes
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Click preview to open full Vehicle Information Sheet
+                  </p>
+                </div>
+                <AuctionSheetThumbnail
+                  vehicle={vehicle}
+                  onClick={() => setIsAuctionSheetOpen(true)}
+                />
+              </div>
+            )}
           </div>
 
           {/* B. SBT-Style Striped 4-Column Vehicle Specifications Table */}
@@ -595,183 +615,157 @@ export function VehicleSinglePage({
             </div>
           </div>
 
-          {/* C. SBT-Style Categorized Car Options with Interactive (i) Location & Function Tooltips */}
+          {/* C. SBT-Style Car Options (Only Fitted Options Highlighted + Interactive Diagram Tooltip) */}
           <div
             ref={carOptionsRef}
-            className="bg-white border border-slate-200 rounded-xl"
+            className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5"
           >
-            <div className="px-5 py-3.5 bg-[#0F172A] text-white rounded-t-xl flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-base font-bold">
-                Car Options
-              </h2>
-              <span className="font-mono text-xs text-slate-300 tabular-nums">
-                {carOptionsSummary.equippedCount} / {carOptionsSummary.totalCount} Equipped · Hover (i) for location &amp; details
-              </span>
-            </div>
+            <h2 className="font-display text-lg font-bold text-slate-950">
+              Car Options
+            </h2>
 
-            <div className="p-4 sm:p-5 space-y-5">
-              {CAR_OPTION_CATEGORIES.map((category) => {
-                const fittedCount = category.options.filter((opt) =>
-                  carOptionsSummary.equippedSet.has(opt.label)
-                ).length;
+            <div className="space-y-5">
+              {CAR_OPTION_CATEGORIES.map((category) => (
+                <div key={category.id} className="space-y-2">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    {category.title}
+                  </h3>
 
-                return (
-                  <div key={category.id} className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200">
-                      <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                        {category.title}
-                      </h3>
-                      <span className="font-mono text-[11px] text-slate-500 tabular-nums">
-                        {fittedCount} / {category.options.length} fitted
-                      </span>
-                    </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                    {category.options.map((opt, idx) => {
+                      const isEquipped = carOptionsSummary.equippedSet.has(
+                        opt.label
+                      );
+                      const isOpen = isEquipped && activeOptionInfo === opt.label;
+                      const tooltipAlignClass = [
+                        idx % 2 === 0 ? 'left-0' : 'right-0',
+                        idx % 3 === 0
+                          ? 'sm:left-0 sm:right-auto sm:translate-x-0'
+                          : idx % 3 === 2
+                            ? 'sm:right-0 sm:left-auto sm:translate-x-0'
+                            : 'sm:left-1/2 sm:-translate-x-1/2 sm:right-auto',
+                        idx % 4 === 0
+                          ? 'md:left-0 md:right-auto md:translate-x-0'
+                          : idx % 4 === 3
+                            ? 'md:right-0 md:left-auto md:translate-x-0'
+                            : 'md:left-1/2 md:-translate-x-1/2 md:right-auto',
+                      ].join(' ');
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                      {category.options.map((opt, idx) => {
-                        const isEquipped = carOptionsSummary.equippedSet.has(
-                          opt.label
-                        );
-                        const isOpen = activeOptionInfo === opt.label;
-                        const tooltipAlignClass = [
-                          'left-0',
-                          idx % 2 === 0
-                            ? 'sm:left-0 sm:right-auto'
-                            : 'sm:right-0 sm:left-auto',
-                          idx % 3 === 0
-                            ? 'md:left-0 md:right-auto md:translate-x-0'
-                            : idx % 3 === 2
-                              ? 'md:right-0 md:left-auto md:translate-x-0'
-                              : 'md:left-1/2 md:-translate-x-1/2 md:right-auto',
-                        ].join(' ');
-
+                      if (!isEquipped) {
                         return (
                           <div
                             key={opt.label}
-                            className={`relative flex items-center justify-between gap-2 px-2.5 py-2 rounded-md border text-xs transition-colors ${
-                              isOpen ? 'z-30' : 'z-0'
-                            } ${
-                              isEquipped
-                                ? 'bg-[#F8F9FA] border-slate-300 text-slate-950 font-semibold'
-                                : 'bg-white border-slate-200/80 text-slate-400'
-                            }`}
+                            className="flex items-center px-2.5 py-2 rounded border border-transparent bg-[#F3F4F6] text-xs text-slate-400 font-normal select-none pointer-events-none"
                           >
-                            <div className="flex items-center gap-2 min-w-0">
-                              {isEquipped ? (
-                                <Check
-                                  className="w-3.5 h-3.5 text-[#B91C1C] shrink-0"
-                                  aria-hidden="true"
-                                />
-                              ) : (
-                                <span
-                                  className="w-3.5 text-center text-slate-300 shrink-0 select-none"
-                                  aria-hidden="true"
-                                >
-                                  —
-                                </span>
-                              )}
-                              <span className="truncate">{opt.label}</span>
-                            </div>
-
-                            <div
-                              className="relative shrink-0"
-                              onMouseEnter={() => setActiveOptionInfo(opt.label)}
-                              onMouseLeave={() =>
-                                setActiveOptionInfo((prev) =>
-                                  prev === opt.label ? null : prev
-                                )
-                              }
-                            >
-                              <button
-                                type="button"
-                                aria-label={`What is ${opt.label} and where is it located?`}
-                                aria-expanded={isOpen}
-                                onFocus={() => setActiveOptionInfo(opt.label)}
-                                onBlur={() =>
-                                  setActiveOptionInfo((prev) =>
-                                    prev === opt.label ? null : prev
-                                  )
-                                }
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setActiveOptionInfo((prev) =>
-                                    prev === opt.label ? null : opt.label
-                                  );
-                                }}
-                                className={`inline-flex items-center justify-center w-4 h-4 rounded-full border text-[10px] font-serif font-bold italic leading-none cursor-pointer transition-colors ${
-                                  isOpen
-                                    ? 'bg-[#B91C1C] border-[#B91C1C] text-white'
-                                    : isEquipped
-                                      ? 'border-slate-400 text-slate-700 hover:bg-[#0F172A] hover:border-[#0F172A] hover:text-white'
-                                      : 'border-slate-300 text-slate-400 hover:bg-slate-800 hover:border-slate-800 hover:text-white'
-                                }`}
-                              >
-                                i
-                              </button>
-
-                              {isOpen && (
-                                <div
-                                  role="tooltip"
-                                  className={`absolute bottom-full mb-2 w-64 sm:w-72 p-3 rounded-lg bg-[#0F172A] text-white border border-slate-700 shadow-xl text-left z-40 ${tooltipAlignClass}`}
-                                >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="font-display text-xs font-bold text-white">
-                                      {opt.label}
-                                    </span>
-                                    <span
-                                      className={`font-mono text-[10px] font-semibold ${
-                                        isEquipped
-                                          ? 'text-emerald-400'
-                                          : 'text-slate-400'
-                                      }`}
-                                    >
-                                      {isEquipped ? 'Fitted' : 'Not Fitted'}
-                                    </span>
-                                  </div>
-                                  <p className="mt-1.5 text-[11px] font-normal text-slate-200 leading-relaxed">
-                                    {opt.whatItIs}
-                                  </p>
-                                  <div className="mt-2 pt-2 border-t border-slate-700/80 flex items-start gap-1.5">
-                                    <MapPin
-                                      className="w-3.5 h-3.5 text-[#F87171] shrink-0 mt-0.5"
-                                      aria-hidden="true"
-                                    />
-                                    <p className="text-[11px] font-normal text-slate-300 leading-relaxed">
-                                      <span className="font-semibold text-white">
-                                        Car Location:{' '}
-                                      </span>
-                                      {opt.locationInCar}
-                                    </p>
-                                  </div>
-                                </div>
-                              )}
-                            </div>
+                            <span className="truncate">{opt.label}</span>
                           </div>
                         );
-                      })}
-                    </div>
+                      }
+
+                      return (
+                        <div
+                          key={opt.label}
+                          className={`relative flex items-center justify-between gap-1.5 px-2.5 py-2 rounded border border-slate-300 bg-white text-xs text-slate-950 font-medium ${
+                            isOpen ? 'z-30' : 'z-0'
+                          }`}
+                        >
+                          <span className="truncate">{opt.label}</span>
+
+                          <div
+                            className="relative shrink-0"
+                            onMouseEnter={() => setActiveOptionInfo(opt.label)}
+                            onMouseLeave={() =>
+                              setActiveOptionInfo((prev) =>
+                                prev === opt.label ? null : prev
+                              )
+                            }
+                          >
+                            <button
+                              type="button"
+                              aria-label={`What is ${opt.label} and where is it located?`}
+                              aria-expanded={isOpen}
+                              onFocus={() => setActiveOptionInfo(opt.label)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveOptionInfo((prev) =>
+                                  prev === opt.label ? null : opt.label
+                                );
+                              }}
+                              className={`inline-flex items-center justify-center w-4 h-4 rounded-full border text-[10px] font-serif font-bold italic leading-none cursor-pointer transition-colors ${
+                                isOpen
+                                  ? 'bg-[#DC2626] border-[#DC2626] text-white'
+                                  : 'border-slate-500 text-slate-700 hover:bg-slate-900 hover:border-slate-900 hover:text-white'
+                              }`}
+                            >
+                              i
+                            </button>
+
+                            {isOpen && (
+                              <div
+                                role="tooltip"
+                                onClick={(e) => e.stopPropagation()}
+                                className={`absolute bottom-full mb-2 w-72 sm:w-80 p-4 rounded-xl bg-white text-slate-900 border border-slate-200 shadow-2xl text-left z-40 ${tooltipAlignClass}`}
+                              >
+                                <div className="flex items-center justify-between gap-2 mb-2">
+                                  <span className="font-display text-xs font-bold text-slate-950">
+                                    {opt.label}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    aria-label={`Close ${opt.label} info`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setActiveOptionInfo(null);
+                                    }}
+                                    className="p-0.5 text-slate-500 hover:text-slate-900 cursor-pointer"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+
+                                <CarOptionDiagram
+                                  zone={opt.diagramZone}
+                                  label={opt.label}
+                                />
+
+                                <p className="mt-3 text-xs font-medium text-sky-700 leading-relaxed">
+                                  {opt.whatItIs}
+                                </p>
+                                <p className="mt-1 text-[11px] text-slate-600 leading-relaxed">
+                                  <span className="font-semibold text-slate-900">
+                                    Location:{' '}
+                                  </span>
+                                  {opt.locationInCar}
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                );
-              })}
+                </div>
+              ))}
 
               {carOptionsSummary.customHighlights.length > 0 && (
-                <div className="space-y-2.5 pt-2 border-t border-slate-200">
-                  <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                <div className="space-y-2 pt-3 border-t border-slate-200">
+                  <h3 className="text-sm font-semibold text-slate-900">
                     Additional Model Highlights
                   </h3>
-                  <ul className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 text-xs text-slate-800">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 text-xs text-slate-900">
                     {carOptionsSummary.customHighlights.map((feat) => (
-                      <li
+                      <div
                         key={feat}
-                        className="flex items-center gap-2 px-2.5 py-2 bg-[#F8F9FA] border border-slate-300 rounded-md font-medium"
+                        className="flex items-center gap-1.5 px-2.5 py-2 bg-white border border-slate-300 rounded font-medium"
                       >
                         <Check
                           className="w-3.5 h-3.5 text-[#B91C1C] shrink-0"
                           aria-hidden="true"
                         />
                         <span className="truncate">{feat}</span>
-                      </li>
+                      </div>
                     ))}
-                  </ul>
+                  </div>
                 </div>
               )}
             </div>
@@ -1207,6 +1201,13 @@ export function VehicleSinglePage({
             )}
           </div>
         </div>
+      )}
+
+      {isAuctionSheetOpen && (
+        <AuctionSheetModal
+          vehicle={vehicle}
+          onClose={() => setIsAuctionSheetOpen(false)}
+        />
       )}
     </div>
   );

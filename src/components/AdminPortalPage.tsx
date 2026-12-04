@@ -59,6 +59,7 @@ import {
   staffLoginIdToEmail,
 } from '../firebase';
 import {
+  AuctionSheetPanelMarks,
   BlogCategory,
   BlogPost,
   BodyType,
@@ -73,8 +74,10 @@ import {
   SteeringSide,
   StockLocationType,
   Vehicle,
+  VehicleAuctionSheet,
 } from '../types/vehicle';
 import { formatPortArrivalDate, PORT_TRACKING_STEPS } from '../utils/portSchedule';
+import { VehicleInformationSheetDocument } from './AuctionSheetView';
 
 interface AdminPortalPageProps {
   initialTab?:
@@ -309,6 +312,25 @@ export function AdminPortalPage({
   const [inspectorNote, setInspectorNote] = useState(
     'Verified auction sheet and clean undercarriage. Ready for Ro-Ro or container loading.'
   );
+  // Auction Sheet Generator State
+  const [trim, setTrim] = useState('');
+  const [regMonth, setRegMonth] = useState(1);
+  const [sheetEnabled, setSheetEnabled] = useState(true);
+  const [sheetModelType, setSheetModelType] = useState('');
+  const [sheetColorNo, setSheetColorNo] = useState('');
+  const [sheetInteriorColor, setSheetInteriorColor] = useState('Black');
+  const [sheetAirconCode, setSheetAirconCode] = useState('AAC');
+  const [sheetMeterNote, setSheetMeterNote] = useState('OK');
+  const [sheetHistory, setSheetHistory] = useState('Private');
+  const [sheetSyaken, setSheetSyaken] = useState('');
+  const [sheetRecycleFee, setSheetRecycleFee] = useState('');
+  const [sheetLengthCm, setSheetLengthCm] = useState('');
+  const [sheetWidthCm, setSheetWidthCm] = useState('');
+  const [sheetHeightCm, setSheetHeightCm] = useState('');
+  const [sheetComments, setSheetComments] = useState('');
+  const [sheetPanelMarks, setSheetPanelMarks] = useState<AuctionSheetPanelMarks>({});
+  const [showSheetLivePreview, setShowSheetLivePreview] = useState(false);
+
   const [addedBanner, setAddedBanner] = useState<Vehicle | null>(null);
   const [saveToast, setSaveToast] = useState<Vehicle | null>(null);
   const [actionToast, setActionToast] = useState<string | null>(null);
@@ -766,6 +788,8 @@ export function AdminPortalPage({
     setEditingVehicleId(null);
     setMake('Toyota');
     setModel('');
+    setTrim('');
+    setRegMonth(1);
     setChassisCode('');
     setColor('Pearl White');
     setPortArrivalDate('');
@@ -773,6 +797,21 @@ export function AdminPortalPage({
     setTrackingStage('In Transit');
     setPortShippingMethod('Ro-Ro Vessel');
     setGalleryImages([]);
+    setSheetEnabled(true);
+    setSheetModelType('');
+    setSheetColorNo('');
+    setSheetInteriorColor('Black');
+    setSheetAirconCode('AAC');
+    setSheetMeterNote('OK');
+    setSheetHistory('Private');
+    setSheetSyaken('');
+    setSheetRecycleFee('');
+    setSheetLengthCm('');
+    setSheetWidthCm('');
+    setSheetHeightCm('');
+    setSheetComments('');
+    setSheetPanelMarks({});
+    setShowSheetLivePreview(false);
     setVehicleSaveError(null);
     setStockNo(`PJV-${84500 + vehicles.length + 1}`);
   };
@@ -781,6 +820,8 @@ export function AdminPortalPage({
     setEditingVehicleId(v.id);
     setMake(v.make);
     setModel(v.model);
+    setTrim(v.trim || '');
+    setRegMonth(v.month || 1);
     setStockNo(v.stockNo);
     setYear(v.year);
     setBodyType(v.bodyType);
@@ -813,6 +854,22 @@ export function AdminPortalPage({
     setPortBalanceUsd(v.portBalanceUsd || 18500);
     setFeaturesText(v.features.join(', '));
     setInspectorNote(v.inspectorNote);
+    const s = v.auctionSheet || {};
+    setSheetEnabled(s.enabled !== false);
+    setSheetModelType(s.modelType || '');
+    setSheetColorNo(s.colorNo || '');
+    setSheetInteriorColor(s.interiorColor || 'Black');
+    setSheetAirconCode(s.airconCode || 'AAC');
+    setSheetMeterNote(s.meterNote || 'OK');
+    setSheetHistory(s.history || 'Private');
+    setSheetSyaken(s.syaken || '');
+    setSheetRecycleFee(s.recycleFee || '');
+    setSheetLengthCm(typeof s.lengthCm === 'number' && s.lengthCm > 0 ? String(s.lengthCm) : '');
+    setSheetWidthCm(typeof s.widthCm === 'number' && s.widthCm > 0 ? String(s.widthCm) : '');
+    setSheetHeightCm(typeof s.heightCm === 'number' && s.heightCm > 0 ? String(s.heightCm) : '');
+    setSheetComments(s.comments || '');
+    setSheetPanelMarks(s.panelMarks || {});
+    setShowSheetLivePreview(false);
     const initialPhotos =
       v.galleryImages && v.galleryImages.length > 0
         ? v.galleryImages.slice(0, MAX_VEHICLE_GALLERY_PHOTOS)
@@ -992,14 +1049,55 @@ export function AdminPortalPage({
     const existingEditingVehicle = editingVehicleId
       ? vehicles.find((v) => v.id === editingVehicleId)
       : undefined;
+    const cleanPanelMarks: AuctionSheetPanelMarks = {};
+    (
+      [
+        'frontBumper',
+        'hood',
+        'windshield',
+        'roof',
+        'rearTrunk',
+        'leftFront',
+        'leftRear',
+        'rightFront',
+        'rightRear',
+      ] as (keyof AuctionSheetPanelMarks)[]
+    ).forEach((key) => {
+      const val = sheetPanelMarks[key]?.trim();
+      if (val) {
+        cleanPanelMarks[key] = val.toUpperCase().slice(0, 12);
+      }
+    });
+
+    const parsedLen = Number(sheetLengthCm);
+    const parsedWid = Number(sheetWidthCm);
+    const parsedHei = Number(sheetHeightCm);
+
+    const builtAuctionSheet: VehicleAuctionSheet = {
+      enabled: sheetEnabled,
+      ...(sheetModelType.trim() ? { modelType: sheetModelType.trim().toUpperCase() } : {}),
+      ...(sheetColorNo.trim() ? { colorNo: sheetColorNo.trim().toUpperCase() } : {}),
+      ...(sheetInteriorColor.trim() ? { interiorColor: sheetInteriorColor.trim() } : {}),
+      ...(sheetAirconCode.trim() ? { airconCode: sheetAirconCode.trim() } : {}),
+      ...(sheetMeterNote.trim() ? { meterNote: sheetMeterNote.trim() } : {}),
+      ...(sheetHistory.trim() ? { history: sheetHistory.trim() } : {}),
+      ...(sheetSyaken.trim() ? { syaken: sheetSyaken.trim() } : {}),
+      ...(sheetRecycleFee.trim() ? { recycleFee: sheetRecycleFee.trim() } : {}),
+      ...(Number.isFinite(parsedLen) && parsedLen > 0 ? { lengthCm: Math.round(parsedLen) } : {}),
+      ...(Number.isFinite(parsedWid) && parsedWid > 0 ? { widthCm: Math.round(parsedWid) } : {}),
+      ...(Number.isFinite(parsedHei) && parsedHei > 0 ? { heightCm: Math.round(parsedHei) } : {}),
+      ...(sheetComments.trim() ? { comments: sheetComments.trim() } : {}),
+      ...(Object.keys(cleanPanelMarks).length > 0 ? { panelMarks: cleanPanelMarks } : {}),
+    };
+
     const vehiclePayload: Vehicle = {
       id: editingVehicleId || `pjv-${make.toLowerCase().replace(/[^a-z0-9]/g, '')}-${Date.now()}`,
       stockNo: stockNo.trim() || `PJV-${84500 + vehicles.length + 1}`,
       make: make.trim(),
       model: model.trim(),
-      trim: existingEditingVehicle?.trim ?? '',
+      trim: trim.trim(),
       year: Number(year),
-      month: existingEditingVehicle?.month ?? 1,
+      month: Math.min(12, Math.max(1, Math.round(Number(regMonth) || 1))),
       bodyType,
       chassisCode: chassisCode.trim().toUpperCase(),
       engineCc: Number(engineCc),
@@ -1041,6 +1139,7 @@ export function AdminPortalPage({
         .filter(Boolean),
       inspectorNote: inspectorNote.trim(),
       availability: stockLocation === 'Japan Yard' ? yardAvailability : 'Port Balance',
+      auctionSheet: builtAuctionSheet,
     };
 
     setAddedBanner(null);
@@ -1059,15 +1158,7 @@ export function AdminPortalPage({
       }
       setAddedBanner(vehiclePayload);
       setSaveToast(vehiclePayload);
-      setEditingVehicleId(null);
-      setModel('');
-      setChassisCode('');
-      setColor('Pearl White');
-      setPortArrivalDate('');
-      setVesselName('');
-      setTrackingStage('In Transit');
-      setPortShippingMethod('Ro-Ro Vessel');
-      setGalleryImages([]);
+      resetVehicleForm();
       setStockNo(`PJV-${84500 + vehicles.length + 2}`);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
@@ -2802,6 +2893,325 @@ export function AdminPortalPage({
                     onChange={(e) => setInspectorNote(e.target.value)}
                     className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg"
                   />
+                </div>
+
+                {/* Backend Auction Sheet Generator */}
+                <div className="sm:col-span-2 lg:col-span-3 p-4 bg-[#F8F9FA] border border-slate-200 rounded-xl space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+                    <div>
+                      <h3 className="font-display text-sm font-bold text-slate-950">
+                        Auction Sheet Generator (Vehicle Information Sheet)
+                      </h3>
+                      <p className="text-[11px] text-slate-600">
+                        Automatically builds the Vehicle Information Sheet shown below car photos on the listing page.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={sheetEnabled}
+                          onChange={(e) => setSheetEnabled(e.target.checked)}
+                          className="w-4 h-4 accent-[#B91C1C]"
+                        />
+                        <span>Show on Listing</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setShowSheetLivePreview((prev) => !prev)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 hover:bg-slate-100 text-slate-900 rounded-md cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{showSheetLivePreview ? 'Hide Preview' : 'Live Sheet Preview'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {sheetEnabled && (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div>
+                          <label htmlFor="sheet-trim" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Grade / Trim Package
+                          </label>
+                          <input
+                            id="sheet-trim"
+                            type="text"
+                            value={trim}
+                            onChange={(e) => setTrim(e.target.value)}
+                            placeholder="e.g. HYBRID EX / TX-L"
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="sheet-month" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Reg. Month (1–12)
+                          </label>
+                          <input
+                            id="sheet-month"
+                            type="number"
+                            min={1}
+                            max={12}
+                            value={regMonth}
+                            onChange={(e) => setRegMonth(Number(e.target.value))}
+                            className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="sheet-model-type" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Model Type Code
+                          </label>
+                          <input
+                            id="sheet-model-type"
+                            type="text"
+                            value={sheetModelType}
+                            onChange={(e) => setSheetModelType(e.target.value)}
+                            placeholder="Auto from chassis (e.g. NKE165G)"
+                            className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="sheet-color-no" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Paint Color Code
+                          </label>
+                          <input
+                            id="sheet-color-no"
+                            type="text"
+                            value={sheetColorNo}
+                            onChange={(e) => setSheetColorNo(e.target.value)}
+                            placeholder="e.g. 070 / 1F7"
+                            className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="sheet-interior-color" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Interior Color
+                          </label>
+                          <input
+                            id="sheet-interior-color"
+                            type="text"
+                            value={sheetInteriorColor}
+                            onChange={(e) => setSheetInteriorColor(e.target.value)}
+                            placeholder="e.g. Black / Beige"
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="sheet-aircon" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Aircon Type
+                          </label>
+                          <select
+                            id="sheet-aircon"
+                            value={sheetAirconCode}
+                            onChange={(e) => setSheetAirconCode(e.target.value)}
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                          >
+                            <option value="AAC">AAC (Auto A/C)</option>
+                            <option value="AC">AC</option>
+                            <option value="DAC">DAC (Dual A/C)</option>
+                            <option value="None">None</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor="sheet-history" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            History / Meter
+                          </label>
+                          <div className="flex gap-1.5">
+                            <input
+                              id="sheet-history"
+                              type="text"
+                              value={sheetHistory}
+                              onChange={(e) => setSheetHistory(e.target.value)}
+                              placeholder="Private"
+                              className="w-1/2 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                            />
+                            <input
+                              aria-label="Meter status"
+                              type="text"
+                              value={sheetMeterNote}
+                              onChange={(e) => setSheetMeterNote(e.target.value)}
+                              placeholder="OK"
+                              className="w-1/2 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label htmlFor="sheet-syaken" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Syaken / Recycle Fee
+                          </label>
+                          <div className="flex gap-1.5">
+                            <input
+                              id="sheet-syaken"
+                              type="text"
+                              value={sheetSyaken}
+                              onChange={(e) => setSheetSyaken(e.target.value)}
+                              placeholder="Syaken (e.g. -)"
+                              className="w-1/2 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                            />
+                            <input
+                              aria-label="Recycle fee"
+                              type="text"
+                              value={sheetRecycleFee}
+                              onChange={(e) => setSheetRecycleFee(e.target.value)}
+                              placeholder="¥ 9,810"
+                              className="w-1/2 px-2 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                        <div className="sm:col-span-4 space-y-1.5">
+                          <label className="block text-[11px] font-semibold text-slate-700">
+                            Dimensions (L × W × H cm, optional)
+                          </label>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            <input
+                              type="number"
+                              min={0}
+                              max={2000}
+                              value={sheetLengthCm}
+                              onChange={(e) => setSheetLengthCm(e.target.value)}
+                              placeholder="Length"
+                              className="px-2 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                            />
+                            <input
+                              type="number"
+                              min={0}
+                              max={500}
+                              value={sheetWidthCm}
+                              onChange={(e) => setSheetWidthCm(e.target.value)}
+                              placeholder="Width"
+                              className="px-2 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                            />
+                            <input
+                              type="number"
+                              min={0}
+                              max={500}
+                              value={sheetHeightCm}
+                              onChange={(e) => setSheetHeightCm(e.target.value)}
+                              placeholder="Height"
+                              className="px-2 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="sm:col-span-8">
+                          <label htmlFor="sheet-comments" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Auction Sheet Comment Box (falls back to Yard Note if blank)
+                          </label>
+                          <textarea
+                            id="sheet-comments"
+                            rows={2}
+                            value={sheetComments}
+                            onChange={(e) => setSheetComments(e.target.value)}
+                            placeholder="e.g. Clean non-smoker cabin, genuine mileage verified, minor A1 scuff on front bumper."
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <p className="text-[11px] font-semibold text-slate-700 mb-1.5">
+                          Body Diagram Panel Marks (optional — e.g. A1, U1, W1, S, leave blank if clean)
+                        </p>
+                        <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2">
+                          {(
+                            [
+                              ['frontBumper', 'Front Bumper'],
+                              ['hood', 'Hood'],
+                              ['windshield', 'Glass'],
+                              ['roof', 'Roof'],
+                              ['rearTrunk', 'Rear / Trunk'],
+                              ['leftFront', 'Left Front'],
+                              ['leftRear', 'Left Rear'],
+                              ['rightFront', 'Right Front'],
+                              ['rightRear', 'Right Rear'],
+                            ] as [keyof AuctionSheetPanelMarks, string][]
+                          ).map(([panelKey, panelLabel]) => (
+                            <div key={panelKey}>
+                              <label className="block text-[10px] text-slate-500 mb-0.5 truncate">
+                                {panelLabel}
+                              </label>
+                              <input
+                                type="text"
+                                maxLength={8}
+                                value={sheetPanelMarks[panelKey] || ''}
+                                onChange={(e) =>
+                                  setSheetPanelMarks((prev) => ({
+                                    ...prev,
+                                    [panelKey]: e.target.value.toUpperCase(),
+                                  }))
+                                }
+                                placeholder="-"
+                                className="w-full px-2 py-1 text-xs font-mono text-center bg-white border border-slate-300 rounded-md uppercase"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {showSheetLivePreview && (
+                        <div className="p-4 bg-white border border-slate-300 rounded-lg overflow-x-auto">
+                          <VehicleInformationSheetDocument
+                            vehicle={{
+                              id: editingVehicleId || 'preview-draft',
+                              stockNo: stockNo || 'PJV-PREVIEW',
+                              make: make || 'Toyota',
+                              model: model || 'Model Name',
+                              trim,
+                              year: Number(year) || 2022,
+                              month: Number(regMonth) || 1,
+                              bodyType,
+                              chassisCode: (chassisCode || 'ZVW50-0000000').toUpperCase(),
+                              engineCc: Number(engineCc) || 1800,
+                              fuel,
+                              transmission,
+                              drive,
+                              steering,
+                              mileageKm: Number(mileageKm) || 0,
+                              color: color || 'Pearl White',
+                              seats: Number(seats) || 5,
+                              doors: Number(doors) || 5,
+                              auctionGrade,
+                              interiorGrade,
+                              exteriorGrade,
+                              yardPort,
+                              fobUsd: Number(fobUsd) || 0,
+                              m3Volume: 14,
+                              imageUrl: '',
+                              inspectionAgency: 'JEVIC',
+                              features: featuresText
+                                .split(',')
+                                .map((f) => f.trim())
+                                .filter(Boolean),
+                              inspectorNote,
+                              availability:
+                                stockLocation === 'Japan Yard'
+                                  ? yardAvailability
+                                  : 'Port Balance',
+                              auctionSheet: {
+                                enabled: sheetEnabled,
+                                modelType: sheetModelType,
+                                colorNo: sheetColorNo,
+                                interiorColor: sheetInteriorColor,
+                                airconCode: sheetAirconCode,
+                                meterNote: sheetMeterNote,
+                                history: sheetHistory,
+                                syaken: sheetSyaken,
+                                recycleFee: sheetRecycleFee,
+                                lengthCm: Number(sheetLengthCm) || undefined,
+                                widthCm: Number(sheetWidthCm) || undefined,
+                                heightCm: Number(sheetHeightCm) || undefined,
+                                comments: sheetComments,
+                                panelMarks: sheetPanelMarks,
+                              },
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {vehicleSaveError && (
