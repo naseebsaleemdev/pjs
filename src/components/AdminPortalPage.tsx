@@ -1,0 +1,4194 @@
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {
+  Car,
+  CheckCircle2,
+  CloudUpload,
+  Copy,
+  Edit3,
+  ExternalLink,
+  Eye,
+  FileText,
+  ImagePlus,
+  Inbox,
+  KeyRound,
+  Lock,
+  LogOut,
+  Plus,
+  PlusCircle,
+  Search,
+  ShieldCheck,
+  Trash2,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  CAR_OPTION_CATEGORIES,
+  isOptionCheckedInFeaturesList,
+  STANDARD_JDM_STARTER_OPTIONS,
+  toggleCarOptionInFeaturesText,
+} from '../data/carOptions';
+import {
+  addStaffInvite,
+  createEmployeeAccountWithPassword,
+  fetchCloudAdmins,
+  fetchStaffInvites,
+  fetchVehicleGalleryFromFirestore,
+  removeCloudAdmin,
+  removeStaffInvite,
+  updateCloudAdmin,
+  updateStaffInvite,
+  type CloudAdminRecord,
+  type StaffInviteRecord,
+} from '../data/firebaseStore';
+import { compressImageFile, PersistResult } from '../data/inventoryStorage';
+import { DESTINATION_PORTS } from '../data/ports';
+import {
+  auth,
+  FIREBASE_AUTH_PROVIDERS_URL,
+  FIREBASE_AUTH_SETTINGS_URL,
+  googleProvider,
+  isPrimaryOwnerUser,
+  PRIMARY_ADMIN_EMAIL,
+  staffLoginIdToEmail,
+} from '../firebase';
+import {
+  BlogCategory,
+  BlogPost,
+  BodyType,
+  MAX_VEHICLE_GALLERY_PHOTOS,
+  PortalQuery,
+  PortTrackingStage,
+  QueryStatus,
+  QueryType,
+  ShippingMethod,
+  StaffRole,
+  StaffUser,
+  SteeringSide,
+  StockLocationType,
+  Vehicle,
+} from '../types/vehicle';
+import { formatPortArrivalDate, PORT_TRACKING_STEPS } from '../utils/portSchedule';
+
+interface AdminPortalPageProps {
+  initialTab?:
+    | 'queries'
+    | 'add-car'
+    | 'inventory'
+    | 'blog-posts'
+    | 'users';
+  editVehicleId?: string;
+  editBlogPostId?: string;
+  onClearRouteEdit?: () => void;
+  vehicles: Vehicle[];
+  queries: PortalQuery[];
+  blogPosts: BlogPost[];
+  firebaseUser: User | null;
+  firebaseAuthReady: boolean;
+  isFirebaseAdmin: boolean;
+  isSuperAdmin: boolean;
+  isPrimaryOwner: boolean;
+  cloudInitialized: boolean;
+  currentUser: StaffUser | null;
+  onSyncLocalToCloud: () => Promise<PersistResult>;
+  onAddVehicle: (vehicle: Vehicle) => Promise<PersistResult> | PersistResult;
+  onUpdateVehicle: (vehicle: Vehicle) => Promise<PersistResult> | PersistResult;
+  onDeleteVehicle: (vehicleId: string) => Promise<PersistResult> | PersistResult;
+  onBulkDeleteVehicles: (vehicleIds: string[]) => Promise<PersistResult> | PersistResult;
+  onClearAllVehicles: () => Promise<PersistResult> | PersistResult;
+  onUpdateQueryStatus: (queryId: string, status: QueryStatus, adminNote?: string) => void;
+  onDeleteQuery: (queryId: string) => void;
+  onClearAllQueries: () => void;
+  onAddBlogPost: (post: BlogPost) => Promise<PersistResult> | PersistResult | void;
+  onUpdateBlogPost: (post: BlogPost) => Promise<PersistResult> | PersistResult | void;
+  onDeleteBlogPost: (postId: string) => void;
+  onClearAllBlogPosts: () => void;
+  onViewBlogPost: (post: BlogPost) => void;
+  onViewVehiclePage: (vehicle: Vehicle) => void;
+  onBackToStorefront: () => void;
+}
+
+const DEFAULT_FALLBACK_VEHICLE_IMAGE =
+  '/src/assets/images/car_land_cruiser_prado_1795543166418.jpg';
+
+const EXTERIOR_COLOR_OPTIONS = [
+  'Pearl White',
+  'White',
+  'Metallic Silver',
+  'Silver',
+  'Gray / Gunmetal',
+  'Black',
+  'Pearl Black',
+  'Blue',
+  'Dark Blue',
+  'Red',
+  'Wine Red / Maroon',
+  'Green',
+  'Dark Green',
+  'Gold / Champagne',
+  'Beige',
+  'Brown / Bronze',
+  'Yellow',
+  'Orange',
+  'Purple',
+  'Two-Tone',
+] as const;
+
+export function AdminPortalPage({
+  initialTab = 'queries',
+  editVehicleId,
+  editBlogPostId,
+  onClearRouteEdit,
+  vehicles,
+  queries,
+  blogPosts,
+  firebaseUser,
+  firebaseAuthReady,
+  isFirebaseAdmin,
+  isSuperAdmin,
+  isPrimaryOwner,
+  cloudInitialized,
+  currentUser,
+  onSyncLocalToCloud,
+  onAddVehicle,
+  onUpdateVehicle,
+  onDeleteVehicle,
+  onBulkDeleteVehicles,
+  onClearAllVehicles,
+  onUpdateQueryStatus,
+  onDeleteQuery,
+  onClearAllQueries,
+  onAddBlogPost,
+  onUpdateBlogPost,
+  onDeleteBlogPost,
+  onClearAllBlogPosts,
+  onViewBlogPost,
+  onViewVehiclePage,
+  onBackToStorefront,
+}: AdminPortalPageProps) {
+  const [activeTab, setActiveTab] = useState<
+    'queries' | 'add-car' | 'inventory' | 'blog-posts' | 'users'
+  >(initialTab);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  // Firebase Auth & Employee Login State
+  const [staffLoginId, setStaffLoginId] = useState('');
+  const [staffLoginPassword, setStaffLoginPassword] = useState('');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authNeedsEmailSetup, setAuthNeedsEmailSetup] = useState(false);
+  const [authUnauthorizedDomain, setAuthUnauthorizedDomain] = useState<string | null>(null);
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+  const [copiedUid, setCopiedUid] = useState(false);
+  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+
+  const canManageUsers = isPrimaryOwner && isPrimaryOwnerUser(firebaseUser);
+
+  // Cloud Staff Registry & Employee Account Creation State (Primary Owner only)
+  const [cloudAdmins, setCloudAdmins] = useState<CloudAdminRecord[]>([]);
+  const [staffInvites, setStaffInvites] = useState<StaffInviteRecord[]>([]);
+  const [userProvisionMode, setUserProvisionMode] = useState<'gmail' | 'username'>('gmail');
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserUsername, setNewUserUsername] = useState('');
+  const [newUserDesk, setNewUserDesk] = useState('Yokohama Export Desk');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserRole, setNewUserRole] = useState<StaffRole>('Export Coordinator');
+  const [creatingEmployee, setCreatingEmployee] = useState(false);
+  const [needsEmailProviderSetup, setNeedsEmailProviderSetup] = useState(false);
+  const [editingStaffTarget, setEditingStaffTarget] = useState<{
+    kind: 'invite' | 'admin';
+    id: string;
+    loginLabel: string;
+    fullName: string;
+    role: StaffRole;
+    portDesk: string;
+  } | null>(null);
+  const [savingStaffEdit, setSavingStaffEdit] = useState(false);
+  const [createdEmployeeCard, setCreatedEmployeeCard] = useState<{
+    mode: 'gmail' | 'username';
+    fullName: string;
+    loginId: string;
+    password?: string;
+    role: StaffRole;
+    portDesk: string;
+  } | null>(null);
+  const [copiedCreds, setCopiedCreds] = useState(false);
+  const [userNotice, setUserNotice] = useState<string | null>(null);
+  const [userError, setUserError] = useState<string | null>(null);
+
+  // Inventory Stock Filter (Japan Yard vs Port Balance)
+  const [invLocationFilter, setInvLocationFilter] = useState<
+    'all' | 'japan-yard' | 'port-balance'
+  >('all');
+
+  // WordPress-Style Blog CMS State
+  const [editingPostId, setEditingPostId] = useState<string | null>(null);
+  const [blogTitle, setBlogTitle] = useState('');
+  const [blogSlug, setBlogSlug] = useState('');
+  const [slugManual, setSlugManual] = useState(false);
+  const [blogCategory, setBlogCategory] = useState<BlogCategory>('Buying Guides');
+  const [blogAuthor, setBlogAuthor] = useState('Pjs Venture Export Desk · Yokohama');
+  const [blogExcerpt, setBlogExcerpt] = useState('');
+  const [blogContent, setBlogContent] = useState(
+    '## Export Key Points\n\nWrite your detailed export guide here.\n\n- Verified auction sheet & MLIT odometer check\n- Direct Ro-Ro or 20ft container booking from Yokohama'
+  );
+  const [blogCoverImage, setBlogCoverImage] = useState(
+    '/src/assets/images/hero_yokohama_port_1795543166709.jpg'
+  );
+  const [blogCoverUrlInput, setBlogCoverUrlInput] = useState('');
+  const [blogTagsText, setBlogTagsText] = useState('Japan Export, Port Balance, VIN Check');
+  const [blogStatus, setBlogStatus] = useState<'Published' | 'Draft'>('Published');
+  const [blogPublishedAt, setBlogPublishedAt] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [blogReadMinutes, setBlogReadMinutes] = useState(4);
+  const [blogNotice, setBlogNotice] = useState<string | null>(null);
+  const [blogError, setBlogError] = useState<string | null>(null);
+  const [isSavingBlog, setIsSavingBlog] = useState(false);
+  const [blogSearch, setBlogSearch] = useState('');
+
+  // Queries Inbox State
+  const [queryFilterType, setQueryFilterType] = useState<'All' | QueryType>('All');
+  const [queryFilterStatus, setQueryFilterStatus] = useState<'All' | QueryStatus>('All');
+  const [querySearch, setQuerySearch] = useState('');
+  const [selectedQueryId, setSelectedQueryId] = useState<string | null>(
+    queries[0]?.id ?? null
+  );
+  const [noteDraft, setNoteDraft] = useState('');
+
+  // Inventory Search State
+  const [invSearch, setInvSearch] = useState('');
+
+  // Add / Edit Car Form State
+  const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
+  const [make, setMake] = useState('Toyota');
+  const [model, setModel] = useState('');
+  const [stockNo, setStockNo] = useState(`PJV-${84500 + vehicles.length}`);
+  const [year, setYear] = useState(2022);
+  const [bodyType, setBodyType] = useState<Exclude<BodyType, 'All'>>('SUV');
+  const [chassisCode, setChassisCode] = useState('');
+  const [engineCc, setEngineCc] = useState(1998);
+  const [fuel, setFuel] = useState<Vehicle['fuel']>('Gasoline');
+  const [transmission, setTransmission] = useState<Vehicle['transmission']>('Automatic');
+  const [drive, setDrive] = useState<Vehicle['drive']>('4WD');
+  const [steering, setSteering] = useState<SteeringSide>('RHD');
+  const [mileageKm, setMileageKm] = useState(28000);
+  const [color, setColor] = useState('Pearl White');
+  const [seats, setSeats] = useState(5);
+  const [doors, setDoors] = useState(5);
+  const [auctionGrade, setAuctionGrade] = useState('4.5');
+  const [exteriorGrade, setExteriorGrade] = useState('A');
+  const [interiorGrade, setInteriorGrade] = useState('A');
+  const [yardPort, setYardPort] = useState<Vehicle['yardPort']>('Yokohama');
+  const [fobUsd, setFobUsd] = useState(21500);
+  const [stockLocation, setStockLocation] = useState<StockLocationType>('Japan Yard');
+  const [yardAvailability, setYardAvailability] = useState<'Ready to Ship' | 'New Arrival'>('New Arrival');
+  const [portBalancePort, setPortBalancePort] = useState('Mombasa');
+  const [portArrivalDate, setPortArrivalDate] = useState('');
+  const [vesselName, setVesselName] = useState('');
+  const [trackingStage, setTrackingStage] = useState<PortTrackingStage>('In Transit');
+  const [portShippingMethod, setPortShippingMethod] = useState<ShippingMethod>('Ro-Ro Vessel');
+  const [depositUsd, setDepositUsd] = useState(5000);
+  const [portBalanceUsd, setPortBalanceUsd] = useState(18500);
+  const [galleryImages, setGalleryImages] = useState<string[]>([]);
+  const [urlInput, setUrlInput] = useState('');
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [featuresText, setFeaturesText] = useState(
+    STANDARD_JDM_STARTER_OPTIONS.join(', ')
+  );
+  const [inspectorNote, setInspectorNote] = useState(
+    'Verified auction sheet and clean undercarriage. Ready for Ro-Ro or container loading.'
+  );
+  const [addedBanner, setAddedBanner] = useState<Vehicle | null>(null);
+  const [saveToast, setSaveToast] = useState<Vehicle | null>(null);
+  const [actionToast, setActionToast] = useState<string | null>(null);
+  const [isProcessingImages, setIsProcessingImages] = useState(false);
+  const [isSavingVehicle, setIsSavingVehicle] = useState(false);
+  const [vehicleSaveError, setVehicleSaveError] = useState<string | null>(null);
+  const [selectedVehicleIds, setSelectedVehicleIds] = useState<string[]>([]);
+  const [confirmClearStock, setConfirmClearStock] = useState(false);
+  const [confirmClearQueries, setConfirmClearQueries] = useState(false);
+  const [confirmClearBlogs, setConfirmClearBlogs] = useState(false);
+
+  useEffect(() => {
+    if (!saveToast) return;
+    const timer = window.setTimeout(() => setSaveToast(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [saveToast]);
+
+  useEffect(() => {
+    if (!actionToast) return;
+    const timer = window.setTimeout(() => setActionToast(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [actionToast]);
+
+  useEffect(() => {
+    if (!editVehicleId || !isFirebaseAdmin) return;
+    const target = vehicles.find((v) => v.id === editVehicleId);
+    if (target) {
+      startEditVehicle(target);
+      onClearRouteEdit?.();
+    }
+  }, [editVehicleId, vehicles, isFirebaseAdmin]);
+
+  useEffect(() => {
+    if (!editBlogPostId || !isFirebaseAdmin) return;
+    const target = blogPosts.find((p) => p.id === editBlogPostId);
+    if (target) {
+      setActiveTab('blog-posts');
+      startEditBlogPost(target);
+      onClearRouteEdit?.();
+    }
+  }, [editBlogPostId, blogPosts, isFirebaseAdmin]);
+
+  const filteredQueries = queries.filter((q) => {
+    if (queryFilterType !== 'All' && q.type !== queryFilterType) return false;
+    if (queryFilterStatus !== 'All' && q.status !== queryFilterStatus) return false;
+    if (querySearch.trim()) {
+      const s = querySearch.toLowerCase();
+      const hay = `${q.referenceId} ${q.buyerName} ${q.companyName} ${q.email} ${q.subject} ${q.destinationPort}`.toLowerCase();
+      if (!hay.includes(s)) return false;
+    }
+    return true;
+  });
+
+  const selectedQuery =
+    filteredQueries.find((q) => q.id === selectedQueryId) ||
+    queries.find((q) => q.id === selectedQueryId) ||
+    filteredQueries[0] ||
+    null;
+
+  useEffect(() => {
+    if (!isFirebaseAdmin || !canManageUsers) {
+      setCloudAdmins([]);
+      setStaffInvites([]);
+      setEditingStaffTarget(null);
+      return;
+    }
+    let cancelled = false;
+    Promise.all([fetchCloudAdmins(), fetchStaffInvites()])
+      .then(([adminsList, invitesList]) => {
+        if (!cancelled) {
+          setCloudAdmins(adminsList);
+          setStaffInvites(invitesList);
+        }
+      })
+      .catch(() => {
+        // Primary owner remains active even if registries are empty
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isFirebaseAdmin, canManageUsers]);
+
+  const handleEmployeePasswordLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!staffLoginId.trim() || !staffLoginPassword) return;
+    setAuthError(null);
+    setAuthNeedsEmailSetup(false);
+    setAuthUnauthorizedDomain(null);
+    setAuthSubmitting(true);
+    try {
+      const loginEmail = staffLoginIdToEmail(staffLoginId);
+      await signInWithEmailAndPassword(auth, loginEmail, staffLoginPassword);
+      setStaffLoginPassword('');
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (
+        code === 'auth/operation-not-allowed' ||
+        code === 'auth/configuration-not-found'
+      ) {
+        setAuthNeedsEmailSetup(true);
+        setAuthError(
+          'Username/Password login is not turned on yet in Firebase Console. If your employee has a Gmail account, sign in with Google below as Store Owner first and authorize their Gmail in User Details — or enable Email/Password once in Firebase Console.'
+        );
+      } else if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found'
+      ) {
+        setAuthError('Invalid Staff Username or Password.');
+      } else {
+        setAuthError(
+          err instanceof Error ? err.message : 'Unable to sign in with staff credentials.'
+        );
+      }
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setAuthError(null);
+    setAuthNeedsEmailSetup(false);
+    setAuthUnauthorizedDomain(null);
+    setAuthSubmitting(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/unauthorized-domain') {
+        const host =
+          typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        setAuthUnauthorizedDomain(host);
+        setAuthError(
+          `This domain (${host}) is not yet listed under Firebase Authentication Authorized Domains.`
+        );
+      } else {
+        const msg =
+          err instanceof Error ? err.message : 'Google Sign-In cancelled or blocked.';
+        setAuthError(msg);
+      }
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await signOut(auth);
+    } catch {
+      // Ignore sign-out errors
+    }
+    setCloudAdmins([]);
+    setStaffInvites([]);
+    setCreatedEmployeeCard(null);
+  };
+
+  const handlePublishLocalInventoryToCloud = async () => {
+    if (isSyncingCloud) return;
+    setCloudSyncError(null);
+    setIsSyncingCloud(true);
+    try {
+      const res = await onSyncLocalToCloud();
+      if (res.savedToServer) {
+        setActionToast(
+          `Published ${vehicles.length} vehicle(s) live to Firestore cloud database for all public visitors.`
+        );
+      } else {
+        setCloudSyncError(res.error || 'Could not publish inventory to Firestore.');
+      }
+    } catch (err) {
+      setCloudSyncError(
+        err instanceof Error ? err.message : 'Cloud sync failed.'
+      );
+    } finally {
+      setIsSyncingCloud(false);
+    }
+  };
+
+  const handleCreateEmployeeWithPassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!canManageUsers || creatingEmployee) return;
+    setUserError(null);
+    setUserNotice(null);
+    setNeedsEmailProviderSetup(false);
+    setCreatingEmployee(true);
+    try {
+      const created = await createEmployeeAccountWithPassword({
+        fullName: newUserName,
+        username: newUserUsername,
+        password: newUserPassword,
+        role: newUserRole,
+        portDesk: newUserDesk,
+      });
+      const updated = await fetchCloudAdmins();
+      setCloudAdmins(updated);
+      setCreatedEmployeeCard({
+        mode: 'username',
+        fullName: created.fullName,
+        loginId: created.username || newUserUsername.trim().toLowerCase(),
+        password: newUserPassword,
+        role: created.role,
+        portDesk: created.portDesk || newUserDesk,
+      });
+      setUserNotice(
+        `Created standalone employee login "${created.username}" for ${created.fullName}.`
+      );
+      setNewUserName('');
+      setNewUserUsername('');
+      setNewUserPassword('');
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (
+        code === 'auth/operation-not-allowed' ||
+        code === 'auth/configuration-not-found'
+      ) {
+        setNeedsEmailProviderSetup(true);
+        setUserError(
+          'To create Username + Password employee accounts, enable "Email/Password" once in Firebase Authentication -> Sign-in method, or switch to the "Employee Own Gmail (Instant)" tab.'
+        );
+      } else if (code === 'auth/email-already-in-use') {
+        setUserError(
+          'That Staff Username already exists. Choose a different username (e.g. ali.desk2).'
+        );
+      } else {
+        setUserError(
+          err instanceof Error ? err.message : 'Failed to create employee account.'
+        );
+      }
+    } finally {
+      setCreatingEmployee(false);
+    }
+  };
+
+  const handleAuthorizeEmployeeEmail = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!canManageUsers || creatingEmployee) return;
+    setUserError(null);
+    setUserNotice(null);
+    setNeedsEmailProviderSetup(false);
+    setCreatingEmployee(true);
+    try {
+      const created = await addStaffInvite({
+        email: newUserEmail,
+        fullName: newUserName,
+        role: newUserRole,
+        portDesk: newUserDesk,
+      });
+      const updatedInvites = await fetchStaffInvites();
+      setStaffInvites(updatedInvites);
+      setCreatedEmployeeCard({
+        mode: 'gmail',
+        fullName: created.fullName,
+        loginId: created.email,
+        role: created.role,
+        portDesk: created.portDesk || newUserDesk,
+      });
+      setUserNotice(
+        `Authorized ${created.fullName} (${created.email}). They can now click "Sign in with Google" using their own Gmail.`
+      );
+      setNewUserName('');
+      setNewUserEmail('');
+    } catch (err) {
+      setUserError(
+        err instanceof Error ? err.message : 'Failed to authorize employee Gmail.'
+      );
+    } finally {
+      setCreatingEmployee(false);
+    }
+  };
+
+  const handleSaveEditStaff = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!canManageUsers || !editingStaffTarget || savingStaffEdit) return;
+    setUserError(null);
+    setUserNotice(null);
+    setSavingStaffEdit(true);
+    try {
+      if (editingStaffTarget.kind === 'invite') {
+        await updateStaffInvite(editingStaffTarget.id, {
+          fullName: editingStaffTarget.fullName,
+          role: editingStaffTarget.role,
+          portDesk: editingStaffTarget.portDesk,
+        });
+        setStaffInvites((prev) =>
+          prev.map((inv) =>
+            inv.id === editingStaffTarget.id
+              ? {
+                  ...inv,
+                  fullName: editingStaffTarget.fullName.trim(),
+                  role: editingStaffTarget.role,
+                  portDesk: editingStaffTarget.portDesk.trim() || 'Yokohama Export Desk',
+                }
+              : inv
+          )
+        );
+      } else {
+        await updateCloudAdmin(editingStaffTarget.id, {
+          fullName: editingStaffTarget.fullName,
+          role: editingStaffTarget.role,
+          portDesk: editingStaffTarget.portDesk,
+        });
+        setCloudAdmins((prev) =>
+          prev.map((u) =>
+            u.uid === editingStaffTarget.id
+              ? {
+                  ...u,
+                  fullName: editingStaffTarget.fullName.trim(),
+                  role: editingStaffTarget.role,
+                  portDesk: editingStaffTarget.portDesk.trim() || 'Yokohama Export Desk',
+                }
+              : u
+          )
+        );
+      }
+      setUserNotice(`Updated staff access for ${editingStaffTarget.fullName.trim()}.`);
+      setEditingStaffTarget(null);
+    } catch (err) {
+      setUserError(
+        err instanceof Error ? err.message : 'Could not update employee account.'
+      );
+    } finally {
+      setSavingStaffEdit(false);
+    }
+  };
+
+  const handleDeleteCloudAdmin = async (adminUid: string) => {
+    if (!canManageUsers || adminUid === firebaseUser?.uid) return;
+    setUserError(null);
+    try {
+      await removeCloudAdmin(adminUid);
+      setCloudAdmins((prev) => prev.filter((u) => u.uid !== adminUid));
+      if (editingStaffTarget?.id === adminUid) setEditingStaffTarget(null);
+    } catch (err) {
+      setUserError(
+        err instanceof Error ? err.message : 'Could not remove employee access.'
+      );
+    }
+  };
+
+  const handleDeleteStaffInvite = async (inviteId: string) => {
+    if (!canManageUsers) return;
+    setUserError(null);
+    try {
+      await removeStaffInvite(inviteId);
+      setStaffInvites((prev) => prev.filter((i) => i.id !== inviteId));
+      if (editingStaffTarget?.id === inviteId) setEditingStaffTarget(null);
+    } catch (err) {
+      setUserError(
+        err instanceof Error ? err.message : 'Could not revoke employee invitation.'
+      );
+    }
+  };
+
+  const filteredInventory = vehicles.filter((v) => {
+    const isPb =
+      v.availability === 'Port Balance' ||
+      (v.stockLocation !== undefined && v.stockLocation !== 'Japan Yard');
+    if (invLocationFilter === 'port-balance' && !isPb) return false;
+    if (invLocationFilter === 'japan-yard' && isPb) return false;
+    if (!invSearch.trim()) return true;
+    const s = invSearch.toLowerCase();
+    return `${v.stockNo} ${v.make} ${v.model} ${v.chassisCode} ${v.yardPort} ${v.portBalancePort || ''} ${v.portArrivalDate || ''} ${v.vesselName || ''} ${v.trackingStage || ''}`
+      .toLowerCase()
+      .includes(s);
+  });
+
+  const handleImageFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    const remainingSlots = MAX_VEHICLE_GALLERY_PHOTOS - galleryImages.length;
+    if (remainingSlots <= 0) {
+      e.target.value = '';
+      setVehicleSaveError(
+        `Carousel limit reached: maximum ${MAX_VEHICLE_GALLERY_PHOTOS} photos allowed per vehicle.`
+      );
+      return;
+    }
+    const allSelected = Array.from(files);
+    const selectedFiles = allSelected.slice(0, remainingSlots);
+    const truncated = allSelected.length > remainingSlots;
+    e.target.value = '';
+
+    setIsProcessingImages(true);
+    setVehicleSaveError(null);
+    try {
+      const compressedUrls = await Promise.all(
+        selectedFiles.map((file) => compressImageFile(file))
+      );
+      setGalleryImages((prev) =>
+        [...prev, ...compressedUrls].slice(0, MAX_VEHICLE_GALLERY_PHOTOS)
+      );
+      if (truncated) {
+        setVehicleSaveError(
+          `Added ${selectedFiles.length} photo(s). Maximum carousel limit is ${MAX_VEHICLE_GALLERY_PHOTOS} photos per vehicle.`
+        );
+      }
+    } catch {
+      setVehicleSaveError('Could not process one or more selected photos.');
+    } finally {
+      setIsProcessingImages(false);
+    }
+  };
+
+  const handleAddImageUrl = () => {
+    const trimmed = urlInput.trim();
+    if (!trimmed) return;
+    if (galleryImages.length >= MAX_VEHICLE_GALLERY_PHOTOS) {
+      setVehicleSaveError(
+        `Carousel limit reached: maximum ${MAX_VEHICLE_GALLERY_PHOTOS} photos allowed per vehicle.`
+      );
+      return;
+    }
+    setVehicleSaveError(null);
+    setGalleryImages((prev) =>
+      [...prev, trimmed].slice(0, MAX_VEHICLE_GALLERY_PHOTOS)
+    );
+    setUrlInput('');
+  };
+
+  const handleMoveImage = (idx: number, delta: -1 | 1) => {
+    setGalleryImages((prev) => {
+      const target = idx + delta;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const temp = next[idx];
+      next[idx] = next[target];
+      next[target] = temp;
+      return next;
+    });
+  };
+
+  const handleSetCover = (idx: number) => {
+    setGalleryImages((prev) => {
+      if (idx <= 0 || idx >= prev.length) return prev;
+      const picked = prev[idx];
+      return [picked, ...prev.filter((_, i) => i !== idx)];
+    });
+  };
+
+  const handleRemoveImage = (idx: number) => {
+    setGalleryImages((prev) => prev.filter((_, i) => i !== idx));
+    setVehicleSaveError(null);
+  };
+
+  const resetVehicleForm = () => {
+    setEditingVehicleId(null);
+    setMake('Toyota');
+    setModel('');
+    setChassisCode('');
+    setColor('Pearl White');
+    setPortArrivalDate('');
+    setVesselName('');
+    setTrackingStage('In Transit');
+    setPortShippingMethod('Ro-Ro Vessel');
+    setGalleryImages([]);
+    setVehicleSaveError(null);
+    setStockNo(`PJV-${84500 + vehicles.length + 1}`);
+  };
+
+  const startEditVehicle = (v: Vehicle) => {
+    setEditingVehicleId(v.id);
+    setMake(v.make);
+    setModel(v.model);
+    setStockNo(v.stockNo);
+    setYear(v.year);
+    setBodyType(v.bodyType);
+    setChassisCode(v.chassisCode);
+    setEngineCc(v.engineCc);
+    setFuel(v.fuel);
+    setTransmission(v.transmission);
+    setDrive(v.drive);
+    setSteering(v.steering);
+    setMileageKm(v.mileageKm);
+    setColor(v.color || 'Pearl White');
+    setSeats(v.seats);
+    setDoors(v.doors);
+    setAuctionGrade(v.auctionGrade);
+    setExteriorGrade(v.exteriorGrade);
+    setInteriorGrade(v.interiorGrade);
+    setYardPort(v.yardPort);
+    setFobUsd(v.fobUsd);
+    setStockLocation(v.stockLocation || (v.availability === 'Port Balance' ? 'Port Balance (At Port)' : 'Japan Yard'));
+    setYardAvailability(v.availability === 'Ready to Ship' ? 'Ready to Ship' : 'New Arrival');
+    setPortBalancePort(v.portBalancePort || 'Mombasa');
+    setPortArrivalDate(v.portArrivalDate || '');
+    setVesselName(v.vesselName || '');
+    setTrackingStage(
+      v.trackingStage ||
+        (v.stockLocation === 'Port Balance (At Port)' ? 'At Port' : 'In Transit')
+    );
+    setPortShippingMethod(v.portShippingMethod || 'Ro-Ro Vessel');
+    setDepositUsd(v.depositUsd || 5000);
+    setPortBalanceUsd(v.portBalanceUsd || 18500);
+    setFeaturesText(v.features.join(', '));
+    setInspectorNote(v.inspectorNote);
+    const initialPhotos =
+      v.galleryImages && v.galleryImages.length > 0
+        ? v.galleryImages.slice(0, MAX_VEHICLE_GALLERY_PHOTOS)
+        : v.imageUrl
+          ? [v.imageUrl]
+          : [];
+    setGalleryImages(initialPhotos);
+    setVehicleSaveError(null);
+    setAddedBanner(null);
+    setActiveTab('add-car');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    fetchVehicleGalleryFromFirestore(v.id)
+      .then((cloudPhotos) => {
+        if (cloudPhotos.length > 0) {
+          setGalleryImages(cloudPhotos.slice(0, MAX_VEHICLE_GALLERY_PHOTOS));
+        }
+      })
+      .catch(() => {
+        // Keep inline gallery fallback
+      });
+  };
+
+  const handleCopyAdminUrl = () => {
+    const fullUrl = `${window.location.origin}/staff-portal`;
+    navigator.clipboard?.writeText(fullUrl);
+    setCopiedUrl(true);
+    setTimeout(() => setCopiedUrl(false), 2000);
+  };
+
+  const toSlug = (text: string) =>
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, '')
+      .trim()
+      .replace(/\s+/g, '-')
+      .replace(/-+/g, '-');
+
+  const handleBlogTitleChange = (val: string) => {
+    setBlogTitle(val);
+    if (!slugManual) {
+      setBlogSlug(toSlug(val));
+    }
+  };
+
+  const handleBlogCoverUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    try {
+      const compressed = await compressImageFile(file, 1400, 0.82);
+      setBlogCoverImage(compressed);
+    } catch {
+      // Ignore image processing error
+    }
+  };
+
+  const appendBlogBlock = (snippet: string) => {
+    setBlogContent((prev) => `${prev.trimEnd()}\n\n${snippet}`);
+  };
+
+  const resetBlogEditor = () => {
+    setEditingPostId(null);
+    setBlogTitle('');
+    setBlogSlug('');
+    setSlugManual(false);
+    setBlogCategory('Buying Guides');
+    setBlogAuthor('Pjs Venture Export Desk · Yokohama');
+    setBlogExcerpt('');
+    setBlogContent(
+      '## Export Key Points\n\nWrite your detailed export guide here.\n\n- Verified auction sheet & MLIT odometer check\n- Direct Ro-Ro or 20ft container booking from Yokohama'
+    );
+    setBlogCoverImage('/src/assets/images/hero_yokohama_port_1795543166709.jpg');
+    setBlogCoverUrlInput('');
+    setBlogTagsText('Japan Export, Port Balance, VIN Check');
+    setBlogStatus('Published');
+    setBlogPublishedAt(new Date().toISOString().slice(0, 10));
+    setBlogReadMinutes(4);
+    setBlogError(null);
+  };
+
+  const startEditBlogPost = (post: BlogPost) => {
+    setEditingPostId(post.id);
+    setBlogTitle(post.title);
+    setBlogSlug(post.slug);
+    setSlugManual(true);
+    setBlogCategory(post.category);
+    setBlogAuthor(post.author);
+    setBlogExcerpt(post.excerpt);
+    setBlogContent(post.content);
+    setBlogCoverImage(post.coverImage);
+    setBlogTagsText(post.tags.join(', '));
+    setBlogStatus(post.status);
+    setBlogPublishedAt(post.publishedAt || new Date().toISOString().slice(0, 10));
+    setBlogReadMinutes(post.readMinutes);
+    setBlogNotice(null);
+    setBlogError(null);
+    setActiveTab('blog-posts');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleBlogSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!blogTitle.trim() || !blogContent.trim() || isSavingBlog) return;
+    setBlogError(null);
+    setIsSavingBlog(true);
+
+    const computedSlug = toSlug(blogSlug || blogTitle) || `post-${Date.now()}`;
+    const cleanExcerpt =
+      blogExcerpt.trim() ||
+      blogContent
+        .replace(/^##\s+/gm, '')
+        .replace(/^>\s+/gm, '')
+        .replace(/^-\s+/gm, '')
+        .slice(0, 155)
+        .trim() + '...';
+
+    const payload: BlogPost = {
+      id: editingPostId || `blog-${Date.now()}`,
+      slug: computedSlug,
+      title: blogTitle.trim(),
+      excerpt: cleanExcerpt,
+      content: blogContent.trim(),
+      category: blogCategory,
+      author: blogAuthor.trim() || 'Pjs Venture Export Desk',
+      coverImage: blogCoverImage || '/src/assets/images/hero_yokohama_port_1795543166709.jpg',
+      tags: blogTagsText
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean),
+      status: blogStatus,
+      publishedAt: editingPostId
+        ? blogPublishedAt || new Date().toISOString().slice(0, 10)
+        : new Date().toISOString().slice(0, 10),
+      readMinutes: Math.max(1, Number(blogReadMinutes) || 4),
+    };
+
+    try {
+      const res = editingPostId
+        ? await onUpdateBlogPost(payload)
+        : await onAddBlogPost(payload);
+      if (res && !res.savedToServer && res.error) {
+        setBlogError(`Saved locally, but cloud sync returned: ${res.error}`);
+      }
+      if (editingPostId) {
+        setBlogNotice(`Updated post "${payload.title}" (${payload.status}).`);
+      } else {
+        setBlogNotice(`Published article "${payload.title}" at /blog/${payload.slug}.`);
+      }
+      resetBlogEditor();
+    } catch {
+      setBlogError('Could not save this blog post. Please try again.');
+    } finally {
+      setIsSavingBlog(false);
+    }
+  };
+
+  const filteredBlogPosts = blogPosts.filter((p) => {
+    if (!blogSearch.trim()) return true;
+    const s = blogSearch.toLowerCase();
+    return `${p.title} ${p.slug} ${p.category} ${p.author}`.toLowerCase().includes(s);
+  });
+
+  const handleAddCarSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!make.trim() || !model.trim() || !chassisCode.trim() || isSavingVehicle) return;
+
+    setVehicleSaveError(null);
+    setIsSavingVehicle(true);
+
+    const finalGallery =
+      galleryImages.length > 0
+        ? galleryImages.slice(0, MAX_VEHICLE_GALLERY_PHOTOS)
+        : [DEFAULT_FALLBACK_VEHICLE_IMAGE];
+
+    const isUpdating = Boolean(editingVehicleId);
+    const existingEditingVehicle = editingVehicleId
+      ? vehicles.find((v) => v.id === editingVehicleId)
+      : undefined;
+    const vehiclePayload: Vehicle = {
+      id: editingVehicleId || `pjv-${make.toLowerCase().replace(/[^a-z0-9]/g, '')}-${Date.now()}`,
+      stockNo: stockNo.trim() || `PJV-${84500 + vehicles.length + 1}`,
+      make: make.trim(),
+      model: model.trim(),
+      trim: existingEditingVehicle?.trim ?? '',
+      year: Number(year),
+      month: existingEditingVehicle?.month ?? 1,
+      bodyType,
+      chassisCode: chassisCode.trim().toUpperCase(),
+      engineCc: Number(engineCc),
+      fuel,
+      transmission,
+      drive,
+      steering,
+      mileageKm: Number(mileageKm),
+      color: color.trim() || 'Pearl White',
+      seats: Number(seats),
+      doors: Number(doors),
+      auctionGrade,
+      exteriorGrade,
+      interiorGrade,
+      yardPort,
+      stockLocation,
+      ...(stockLocation !== 'Japan Yard'
+        ? {
+            portBalancePort: portBalancePort.trim() || 'Mombasa',
+            ...(portArrivalDate.trim()
+              ? { portArrivalDate: portArrivalDate.trim() }
+              : {}),
+            ...(vesselName.trim() ? { vesselName: vesselName.trim() } : {}),
+            trackingStage,
+            portShippingMethod,
+            depositUsd: Number(depositUsd),
+            portBalanceUsd: Number(portBalanceUsd),
+          }
+        : {}),
+      fobUsd: Number(fobUsd),
+      m3Volume: existingEditingVehicle?.m3Volume ?? 14,
+      imageUrl: finalGallery[0],
+      galleryImages: finalGallery,
+      photoCount: finalGallery.length,
+      inspectionAgency: existingEditingVehicle?.inspectionAgency ?? 'JEVIC',
+      features: featuresText
+        .split(',')
+        .map((f) => f.trim())
+        .filter(Boolean),
+      inspectorNote: inspectorNote.trim(),
+      availability: stockLocation === 'Japan Yard' ? yardAvailability : 'Port Balance',
+    };
+
+    setAddedBanner(null);
+
+    try {
+      const result = isUpdating
+        ? await onUpdateVehicle(vehiclePayload)
+        : await onAddVehicle(vehiclePayload);
+      if (!result || !result.savedToServer) {
+        setVehicleSaveError(
+          result?.error ||
+            'Could not save vehicle to live cloud database. Your entered details have been preserved below — please fix the issue or try again.'
+        );
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      setAddedBanner(vehiclePayload);
+      setSaveToast(vehiclePayload);
+      setEditingVehicleId(null);
+      setModel('');
+      setChassisCode('');
+      setColor('Pearl White');
+      setPortArrivalDate('');
+      setVesselName('');
+      setTrackingStage('In Transit');
+      setPortShippingMethod('Ro-Ro Vessel');
+      setGalleryImages([]);
+      setStockNo(`PJV-${84500 + vehicles.length + 2}`);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      setVehicleSaveError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not save this vehicle. Please check your connection and try again.'
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } finally {
+      setIsSavingVehicle(false);
+    }
+  };
+
+  const statusTextColor = (status: QueryStatus) => {
+    switch (status) {
+      case 'New':
+        return 'text-[#B91C1C] font-semibold';
+      case 'Proforma Sent':
+        return 'text-amber-700 font-semibold';
+      case 'Completed':
+        return 'text-emerald-700 font-semibold';
+    }
+  };
+
+  if (!firebaseAuthReady) {
+    return (
+      <div className="max-w-md mx-auto px-4 py-20 text-center">
+        <div className="bg-white border border-slate-200 rounded-xl p-8 text-sm text-slate-600">
+          Verifying staff session...
+        </div>
+      </div>
+    );
+  }
+
+  if (!firebaseUser || !isFirebaseAdmin || !currentUser) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-12">
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+          <div className="bg-[#0F172A] text-white px-6 py-5 flex items-center gap-3">
+            <Lock className="w-5 h-5 text-[#B91C1C] shrink-0" aria-hidden="true" />
+            <div>
+              <p className="font-mono text-[11px] text-slate-300">
+                Pjs Venture Staff Portal · /staff-portal
+              </p>
+              <h1 className="font-display text-lg font-bold">
+                {firebaseUser && !isFirebaseAdmin
+                  ? 'Account Not Authorized'
+                  : 'Staff Portal Sign In'}
+              </h1>
+            </div>
+          </div>
+
+          <div className="p-6 space-y-5">
+            {authError && (
+              <div className="p-3.5 bg-red-50 border border-red-200 rounded-lg text-xs text-[#B91C1C] leading-relaxed space-y-2">
+                <p className="font-semibold">{authError}</p>
+                {authUnauthorizedDomain && (
+                  <p className="text-slate-800">
+                    Open{' '}
+                    <a
+                      href={FIREBASE_AUTH_SETTINGS_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-[#B91C1C] underline inline-flex items-center gap-1"
+                    >
+                      <span>Firebase Authorized Domains</span>
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    </a>{' '}
+                    → click <strong>Authorized domains</strong> → <strong>Add domain</strong> → paste{' '}
+                    <code className="px-1.5 py-0.5 bg-white border border-red-200 rounded font-mono text-slate-900">
+                      {authUnauthorizedDomain}
+                    </code>
+                    .
+                  </p>
+                )}
+                {authNeedsEmailSetup && (
+                  <p className="text-slate-800">
+                    To turn on Username + Password login:{' '}
+                    <a
+                      href={FIREBASE_AUTH_PROVIDERS_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-[#B91C1C] underline inline-flex items-center gap-1"
+                    >
+                      <span>Open Firebase Sign-in Providers</span>
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    </a>{' '}
+                    → click <strong>Add new provider</strong> → enable <strong>Email/Password</strong>.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {firebaseUser && !isFirebaseAdmin ? (
+              <div className="space-y-4 text-xs">
+                <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-lg text-amber-950 space-y-1.5">
+                  <p className="font-semibold">
+                    Signed in as {firebaseUser.email || firebaseUser.uid}, which is not listed as an active staff account.
+                  </p>
+                  <p className="text-amber-900">
+                    Ask the Store Owner to authorize your email ({firebaseUser.email || firebaseUser.uid}) inside User Details, or sign in with an assigned Staff Username &amp; Password.
+                  </p>
+                </div>
+
+                <div className="p-3 bg-[#F8F9FA] border border-slate-200 rounded-lg flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="block text-[11px] text-slate-500">Your Account Identifier</span>
+                    <span className="font-mono font-semibold text-slate-900 truncate block">
+                      {firebaseUser.email || firebaseUser.uid}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(firebaseUser.email || firebaseUser.uid);
+                      setCopiedUid(true);
+                      setTimeout(() => setCopiedUid(false), 2000);
+                    }}
+                    className="px-2.5 py-1.5 font-semibold bg-white border border-slate-300 hover:bg-slate-50 rounded text-slate-800 shrink-0 cursor-pointer"
+                  >
+                    {copiedUid ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={onBackToStorefront}
+                    className="px-4 py-2 font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                  >
+                    Back to Storefront
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="px-4 py-2.5 font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer"
+                  >
+                    Sign Out &amp; Try Another Account
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Primary Google Sign-In for Store Owner OR Authorized Employee Gmail */}
+                <div className="p-4 bg-[#F8F9FA] border border-slate-200 rounded-xl space-y-2.5 text-xs">
+                  <p className="font-semibold text-slate-900">
+                    Store Owner or Authorized Employee Gmail
+                  </p>
+                  <p className="text-slate-600 leading-relaxed">
+                    Sign in directly with your own Google account — employees only access the export portal, never the owner&apos;s personal Gmail.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleGoogleSignIn}
+                    disabled={authSubmitting}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 font-semibold text-white bg-[#0F172A] hover:bg-slate-800 rounded-lg cursor-pointer disabled:opacity-60"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-[#B91C1C]" aria-hidden="true" />
+                    <span>
+                      {authSubmitting ? 'Connecting...' : 'Sign in with Google'}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Divider */}
+                <div className="relative flex items-center py-1">
+                  <div className="flex-grow border-t border-slate-200" />
+                  <span className="shrink mx-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                    Or Staff Username &amp; Password
+                  </span>
+                  <div className="flex-grow border-t border-slate-200" />
+                </div>
+
+                <form onSubmit={handleEmployeePasswordLogin} className="space-y-3.5 text-xs">
+                  <div>
+                    <label htmlFor="staff-login-id" className="block font-semibold text-slate-700 mb-1">
+                      Employee Username / Staff ID *
+                    </label>
+                    <input
+                      id="staff-login-id"
+                      type="text"
+                      required
+                      value={staffLoginId}
+                      onChange={(e) => setStaffLoginId(e.target.value)}
+                      placeholder="e.g. ali.export"
+                      className="w-full px-3 py-2 bg-[#F8F9FA] border border-slate-300 rounded-lg focus:outline-none focus:border-[#B91C1C]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="staff-login-pass" className="block font-semibold text-slate-700 mb-1">
+                      Password *
+                    </label>
+                    <input
+                      id="staff-login-pass"
+                      type="password"
+                      required
+                      value={staffLoginPassword}
+                      onChange={(e) => setStaffLoginPassword(e.target.value)}
+                      placeholder="Enter assigned staff password"
+                      className="w-full px-3 py-2 bg-[#F8F9FA] border border-slate-300 rounded-lg focus:outline-none focus:border-[#B91C1C]"
+                    />
+                  </div>
+                  <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={onBackToStorefront}
+                      className="px-4 py-2 font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                    >
+                      Back to Storefront
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={authSubmitting}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer disabled:opacity-60"
+                    >
+                      <KeyRound className="w-4 h-4" aria-hidden="true" />
+                      <span>
+                        {authSubmitting ? 'Signing In...' : 'Staff Sign In'}
+                      </span>
+                    </button>
+                  </div>
+                </form>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6">
+      {/* Floating Save Notification Toast */}
+      {saveToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-5 right-5 z-50 max-w-sm w-full bg-[#0F172A] text-white border border-emerald-500/60 rounded-xl shadow-xl p-4 flex items-start gap-3"
+        >
+          <CheckCircle2
+            className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <div className="flex-1 min-w-0 text-xs space-y-1">
+            <p className="font-mono font-bold text-emerald-300 uppercase tracking-wide">
+              Car Saved &amp; Published
+            </p>
+            <p className="font-semibold text-white truncate">
+              {saveToast.year} {saveToast.make} {saveToast.model}
+            </p>
+            <p className="text-slate-300 font-mono text-[11px]">
+              {saveToast.stockNo} ·{' '}
+              {saveToast.availability === 'Port Balance'
+                ? 'Port Balance (/port-balance)'
+                : 'Japan Yard (/used-cars)'}
+            </p>
+            <div className="pt-1.5 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onViewVehiclePage(saveToast)}
+                className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded cursor-pointer"
+              >
+                Open Car Page
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('inventory');
+                  setSaveToast(null);
+                }}
+                className="px-2.5 py-1 text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 rounded cursor-pointer"
+              >
+                Manage Stock
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setSaveToast(null)}
+            className="text-slate-400 hover:text-white p-0.5 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Generic Action Notification Toast */}
+      {actionToast && !saveToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-5 right-5 z-50 max-w-sm w-full bg-[#0F172A] text-white border border-slate-700 rounded-xl shadow-xl p-4 flex items-center gap-3 text-xs"
+        >
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+          <span className="flex-1 font-medium">{actionToast}</span>
+          <button
+            type="button"
+            aria-label="Dismiss message"
+            onClick={() => setActionToast(null)}
+            className="text-slate-400 hover:text-white p-0.5 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Admin Breadcrumb & Top Bar */}
+      <div className="bg-white border border-slate-200 rounded-xl px-5 py-4 flex flex-wrap items-center justify-between gap-4 mb-6">
+        <div>
+          <p className="font-mono text-xs text-slate-500">
+            Private Staff URL: <strong className="text-slate-800">/staff-portal</strong> ·{' '}
+            {activeTab === 'queries'
+              ? 'Form Queries Inbox'
+              : activeTab === 'add-car'
+                ? 'Add New Vehicle'
+                : activeTab === 'inventory'
+                  ? 'Manage Stock'
+                  : activeTab === 'blog-posts'
+                    ? 'WordPress-Style Blog Manager'
+                    : 'Staff User Details'}
+          </p>
+          <h1 className="font-display text-xl font-bold text-slate-950 mt-0.5">
+            Pjs Venture Export Operations Console
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Signed in as <strong className="text-slate-800">{currentUser.fullName}</strong> ({currentUser.email}) ·{' '}
+            <span className={cloudInitialized ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
+              {cloudInitialized ? 'Cloud Live Sync Active' : 'Cloud Sync Pending'}
+            </span>
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handlePublishLocalInventoryToCloud}
+            disabled={isSyncingCloud}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+          >
+            <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{isSyncingCloud ? 'Publishing...' : 'Sync Stock to Cloud'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleCopyAdminUrl}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-[#F8F9FA] border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{copiedUrl ? 'Copied /staff-portal' : 'Copy Portal URL'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('add-car')}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <PlusCircle className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Add Car to Stock</span>
+          </button>
+          <button
+            type="button"
+            onClick={onBackToStorefront}
+            className="px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+          >
+            View Live Storefront
+          </button>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </div>
+
+      {/* First-Time Cloud Sync Callout Banner */}
+      {!cloudInitialized && (
+        <div className="mb-6 bg-amber-50 border border-amber-300 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
+          <div className="space-y-1 max-w-2xl">
+            <p className="font-display font-bold text-amber-950 text-sm">
+              Publish Your Inventory Globally to Public Visitors
+            </p>
+            <p className="text-amber-900 leading-relaxed">
+              Your browser currently holds <strong>{vehicles.length}</strong> vehicle(s). Click{' '}
+              <strong>Publish Current Stock to Cloud</strong> once so all non-logged-in visitors on{' '}
+              <span className="font-mono">new-pjsventure.vercel.app</span> immediately see your exact inventory and deleted demo stock stays removed globally.
+            </p>
+            {cloudSyncError && (
+              <p className="font-semibold text-[#B91C1C] pt-1">{cloudSyncError}</p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handlePublishLocalInventoryToCloud}
+            disabled={isSyncingCloud}
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer shrink-0 disabled:opacity-60"
+          >
+            <CloudUpload className="w-4 h-4" aria-hidden="true" />
+            <span>
+              {isSyncingCloud
+                ? 'Publishing to Cloud...'
+                : 'Publish Current Stock to Cloud'}
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Workspace Split: Sidebar Navigation (240px) + Main Content */}
+      <div className="flex flex-col lg:flex-row gap-6 items-start">
+        <aside className="w-full lg:w-60 shrink-0 bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="px-4 py-3 bg-[#0F172A] text-white">
+            <p className="font-display text-xs font-bold">Admin Workspace</p>
+          </div>
+          <nav className="p-2 space-y-1 text-sm">
+            <button
+              type="button"
+              onClick={() => setActiveTab('queries')}
+              className={`w-full px-3 py-2.5 rounded-lg flex items-center justify-between text-left transition-colors cursor-pointer ${
+                activeTab === 'queries'
+                  ? 'bg-red-50 text-[#B91C1C] font-semibold'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <Inbox className="w-4 h-4" aria-hidden="true" />
+                <span>Form Queries</span>
+              </span>
+              <span className="font-mono text-xs tabular-nums">
+                {queries.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('add-car')}
+              className={`w-full px-3 py-2.5 rounded-lg flex items-center justify-between text-left transition-colors cursor-pointer ${
+                activeTab === 'add-car'
+                  ? 'bg-red-50 text-[#B91C1C] font-semibold'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <PlusCircle className="w-4 h-4" aria-hidden="true" />
+                <span>Add New Car</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('inventory')}
+              className={`w-full px-3 py-2.5 rounded-lg flex items-center justify-between text-left transition-colors cursor-pointer ${
+                activeTab === 'inventory'
+                  ? 'bg-red-50 text-[#B91C1C] font-semibold'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <Car className="w-4 h-4" aria-hidden="true" />
+                <span>Manage Stock</span>
+              </span>
+              <span className="font-mono text-xs tabular-nums">
+                {vehicles.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('blog-posts')}
+              className={`w-full px-3 py-2.5 rounded-lg flex items-center justify-between text-left transition-colors cursor-pointer ${
+                activeTab === 'blog-posts'
+                  ? 'bg-red-50 text-[#B91C1C] font-semibold'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <FileText className="w-4 h-4" aria-hidden="true" />
+                <span>Blog Posts</span>
+              </span>
+              <span className="font-mono text-xs tabular-nums">
+                {blogPosts.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('users')}
+              className={`w-full px-3 py-2.5 rounded-lg flex items-center justify-between text-left transition-colors cursor-pointer ${
+                activeTab === 'users'
+                  ? 'bg-red-50 text-[#B91C1C] font-semibold'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <Users className="w-4 h-4" aria-hidden="true" />
+                <span>User Details</span>
+              </span>
+              <span className="font-mono text-xs tabular-nums">
+                {canManageUsers ? cloudAdmins.length + staffInvites.length + 1 : 1}
+              </span>
+            </button>
+          </nav>
+
+          {/* Compact Operational Summary */}
+          <div className="p-4 border-t border-slate-200 space-y-2.5 text-xs">
+            <div className="flex justify-between">
+              <span className="text-slate-500">New Queries</span>
+              <span className="font-mono font-bold text-[#B91C1C] tabular-nums">
+                {queries.filter((q) => q.status === 'New').length}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Proforma Sent</span>
+              <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                {queries.filter((q) => q.status === 'Proforma Sent').length}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Active Yard Units</span>
+              <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                {vehicles.length}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Published Blogs</span>
+              <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                {blogPosts.filter((b) => b.status === 'Published').length}
+              </span>
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Workspace Panel */}
+        <div className="flex-1 min-w-0 w-full space-y-6">
+          {/* TAB 1: FORM QUERIES INBOX */}
+          {activeTab === 'queries' && (
+            <div className="space-y-4">
+              <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="relative flex-1 max-w-md">
+                  <Search
+                    className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={querySearch}
+                    onChange={(e) => setQuerySearch(e.target.value)}
+                    placeholder="Search reference ID, buyer name, email, or port..."
+                    className="w-full pl-9 pr-3 py-2 text-xs bg-[#F8F9FA] border border-slate-300 rounded-lg focus:outline-none focus:border-[#B91C1C]"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Filter by query type"
+                    value={queryFilterType}
+                    onChange={(e) =>
+                      setQueryFilterType(e.target.value as 'All' | QueryType)
+                    }
+                    className="px-3 py-2 text-xs bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  >
+                    <option value="All">All Query Types</option>
+                    <option value="Vehicle Inquiry">Vehicle Inquiry</option>
+                    <option value="Proforma Cart">Proforma Cart</option>
+                    <option value="Auction Request">Auction Request</option>
+                    <option value="General Contact">General Contact</option>
+                  </select>
+
+                  <select
+                    aria-label="Filter by status"
+                    value={queryFilterStatus}
+                    onChange={(e) =>
+                      setQueryFilterStatus(e.target.value as 'All' | QueryStatus)
+                    }
+                    className="px-3 py-2 text-xs bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  >
+                    <option value="All">All Statuses</option>
+                    <option value="New">New</option>
+                    <option value="Proforma Sent">Proforma Sent</option>
+                    <option value="Completed">Completed</option>
+                  </select>
+
+                  {queries.length > 0 && (
+                    confirmClearQueries ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const count = queries.length;
+                            onClearAllQueries();
+                            setSelectedQueryId(null);
+                            setConfirmClearQueries(false);
+                            setActionToast(`Removed all ${count} form queries.`);
+                          }}
+                          className="px-3 py-2 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer"
+                        >
+                          Confirm Clear All ({queries.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearQueries(false)}
+                          className="px-2.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearQueries(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#B91C1C] bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Clear All Queries</span>
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+                {/* High-Density Queries Table */}
+                <div className="xl:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  {filteredQueries.length === 0 ? (
+                    <div className="p-10 text-center">
+                      <p className="font-display text-sm font-bold text-slate-900">
+                        No matching form queries
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Submissions from vehicle single pages, proforma cart, auction orders, and contact forms appear here automatically.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-[#F8F9FA] border-b border-slate-200 text-slate-600">
+                            <th className="py-3 px-4 font-semibold">Ref / Type</th>
+                            <th className="py-3 px-4 font-semibold">Buyer</th>
+                            <th className="py-3 px-4 font-semibold">Subject / Port</th>
+                            <th className="py-3 px-4 font-semibold text-right">Status</th>
+                            <th className="py-3 px-4 font-semibold text-right">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {filteredQueries.map((q) => {
+                            const active = selectedQuery?.id === q.id;
+                            return (
+                              <tr
+                                key={q.id}
+                                onClick={() => {
+                                  setSelectedQueryId(q.id);
+                                  setNoteDraft(q.adminNote || '');
+                                }}
+                                className={`cursor-pointer transition-colors ${
+                                  active ? 'bg-red-50/60' : 'hover:bg-slate-50'
+                                }`}
+                              >
+                                <td className="py-3 px-4 whitespace-nowrap">
+                                  <span className="block font-mono font-semibold text-slate-950">
+                                    {q.referenceId}
+                                  </span>
+                                  <span className="text-[11px] text-slate-500">
+                                    {q.type}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4">
+                                  <span className="block font-semibold text-slate-900">
+                                    {q.buyerName}
+                                  </span>
+                                  <span className="text-[11px] text-slate-500 truncate block max-w-[140px]">
+                                    {q.companyName}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4">
+                                  <span className="block text-slate-800 font-medium truncate max-w-[170px]">
+                                    {q.subject}
+                                  </span>
+                                  <span className="text-[11px] text-slate-500">
+                                    {q.destinationPort}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-right whitespace-nowrap">
+                                  <span className={statusTextColor(q.status)}>
+                                    {q.status}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-right whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onDeleteQuery(q.id);
+                                      setActionToast(`Deleted query ${q.referenceId}.`);
+                                    }}
+                                    aria-label={`Delete query ${q.referenceId}`}
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#B91C1C] bg-red-50 hover:bg-red-100 rounded cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                    <span>Delete</span>
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                {/* Query Detail & Status Management Panel */}
+                <div className="xl:col-span-5 bg-white border border-slate-200 rounded-xl p-5">
+                  {selectedQuery ? (
+                    <div className="space-y-4">
+                      <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200">
+                        <div>
+                          <p className="font-mono text-xs text-slate-500">
+                            {selectedQuery.referenceId} · {selectedQuery.type} · {selectedQuery.createdAt}
+                          </p>
+                          <h2 className="font-display text-base font-bold text-slate-950 mt-1">
+                            {selectedQuery.subject}
+                          </h2>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const ref = selectedQuery.referenceId;
+                            onDeleteQuery(selectedQuery.id);
+                            setActionToast(`Deleted query ${ref}.`);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-[#B91C1C] bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+
+                      <dl className="grid grid-cols-2 gap-3 text-xs">
+                        <div>
+                          <dt className="text-slate-500">Buyer Name</dt>
+                          <dd className="font-semibold text-slate-900 mt-0.5">
+                            {selectedQuery.buyerName}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-slate-500">Company</dt>
+                          <dd className="font-medium text-slate-900 mt-0.5">
+                            {selectedQuery.companyName}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-slate-500">Email</dt>
+                          <dd className="font-mono text-slate-900 mt-0.5 break-all">
+                            {selectedQuery.email}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-slate-500">WhatsApp / Phone</dt>
+                          <dd className="font-mono text-slate-900 mt-0.5">
+                            {selectedQuery.phoneWhatsApp}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-slate-500">Destination Port</dt>
+                          <dd className="font-medium text-slate-900 mt-0.5">
+                            {selectedQuery.destinationPort}
+                          </dd>
+                        </div>
+                        {selectedQuery.shippingMethod && (
+                          <div>
+                            <dt className="text-slate-500">Shipping Method</dt>
+                            <dd className="font-medium text-slate-900 mt-0.5">
+                              {selectedQuery.shippingMethod}
+                            </dd>
+                          </div>
+                        )}
+                        {selectedQuery.estimatedCifUsd && (
+                          <div>
+                            <dt className="text-slate-500">Est. Total / Balance</dt>
+                            <dd className="font-mono font-bold text-[#B91C1C] mt-0.5 tabular-nums">
+                              ${selectedQuery.estimatedCifUsd.toLocaleString()}
+                            </dd>
+                          </div>
+                        )}
+                      </dl>
+
+                      <div className="p-3.5 bg-[#F8F9FA] border border-slate-200 rounded-lg text-xs text-slate-700 leading-relaxed">
+                        <span className="block font-semibold text-slate-900 mb-1">
+                          Buyer Notes / Request
+                        </span>
+                        {selectedQuery.notes}
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-200 space-y-3">
+                        <div>
+                          <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+                            Update Dispatch Status
+                          </span>
+                          <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-lg">
+                            {(['New', 'Proforma Sent', 'Completed'] as QueryStatus[]).map(
+                              (st) => (
+                                <button
+                                  key={st}
+                                  type="button"
+                                  onClick={() =>
+                                    onUpdateQueryStatus(selectedQuery.id, st, noteDraft)
+                                  }
+                                  className={`py-1.5 px-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                                    selectedQuery.status === st
+                                      ? 'bg-white text-slate-950 shadow-sm'
+                                      : 'text-slate-600 hover:text-slate-950'
+                                  }`}
+                                >
+                                  {st}
+                                </button>
+                              )
+                            )}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="admin-dispatch-note"
+                            className="block text-xs font-semibold text-slate-700 mb-1"
+                          >
+                            Internal Dispatch Note
+                          </label>
+                          <div className="flex gap-2">
+                            <input
+                              id="admin-dispatch-note"
+                              type="text"
+                              value={noteDraft || selectedQuery.adminNote || ''}
+                              onChange={(e) => setNoteDraft(e.target.value)}
+                              placeholder="e.g. Sent Proforma & MUFG TT details..."
+                              className="flex-1 px-3 py-2 text-xs bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateQueryStatus(
+                                  selectedQuery.id,
+                                  selectedQuery.status,
+                                  noteDraft
+                                )
+                              }
+                              className="px-3 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
+                            >
+                              Save
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500 py-8 text-center">
+                      Select a query row to inspect buyer details and update dispatch status.
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: ADD NEW CAR */}
+          {activeTab === 'add-car' && (
+            <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
+              <div className="pb-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-lg font-bold text-slate-950">
+                    {editingVehicleId
+                      ? `Edit Vehicle & Carousel Photos (${stockNo})`
+                      : 'Add New Vehicle to Export Inventory'}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Published vehicles appear immediately in the Used Cars catalog with an interactive up to {MAX_VEHICLE_GALLERY_PHOTOS}-photo carousel and dedicated single car page.
+                  </p>
+                </div>
+                {editingVehicleId && (
+                  <button
+                    type="button"
+                    onClick={resetVehicleForm}
+                    className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+
+              {vehicleSaveError && (
+                <div className="p-4 bg-red-50 border border-red-300 rounded-xl flex items-start justify-between gap-3 text-xs text-[#B91C1C]">
+                  <div>
+                    <p className="font-display text-sm font-bold">
+                      Vehicle Not Saved to Live Stock
+                    </p>
+                    <p className="mt-1 font-medium text-slate-900">{vehicleSaveError}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setVehicleSaveError(null)}
+                    aria-label="Dismiss save error"
+                    className="p-1 text-slate-500 hover:text-slate-900 cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              {addedBanner && (
+                <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" aria-hidden="true" />
+                    <div>
+                      <p className="font-mono text-xs font-semibold text-emerald-800">
+                        {addedBanner.stockNo} — Saved &amp; Published to{' '}
+                        {addedBanner.availability === 'Port Balance'
+                          ? 'Port Balance Inventory'
+                          : 'Live Japan Yard Stock'}
+                      </p>
+                      <p className="text-sm font-bold text-slate-950">
+                        {addedBanner.year} {addedBanner.make} {addedBanner.model}
+                        {addedBanner.trim ? ` (${addedBanner.trim})` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onViewVehiclePage(addedBanner)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
+                    >
+                      <span>Open Vehicle Single Page</span>
+                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('inventory')}
+                      className="px-3 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+                    >
+                      View in Manage Stock
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAddedBanner(null)}
+                      className="px-2.5 py-2 text-xs text-slate-500 hover:text-slate-900 underline cursor-pointer"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <form onSubmit={handleAddCarSubmit} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div>
+                  <label htmlFor="add-make" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Make *
+                  </label>
+                  <input
+                    id="add-make"
+                    type="text"
+                    required
+                    value={make}
+                    onChange={(e) => setMake(e.target.value)}
+                    placeholder="Toyota"
+                    className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="add-model" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Model *
+                  </label>
+                  <input
+                    id="add-model"
+                    type="text"
+                    required
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    placeholder="e.g. RAV4 Adventure"
+                    className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="add-stock" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Stock Number
+                  </label>
+                  <input
+                    id="add-stock"
+                    type="text"
+                    value={stockNo}
+                    onChange={(e) => setStockNo(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="add-chassis" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Chassis Code *
+                  </label>
+                  <input
+                    id="add-chassis"
+                    type="text"
+                    required
+                    value={chassisCode}
+                    onChange={(e) => setChassisCode(e.target.value)}
+                    placeholder="e.g. AXAH54-0192831"
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="add-body" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Body Type
+                  </label>
+                  <select
+                    id="add-body"
+                    value={bodyType}
+                    onChange={(e) =>
+                      setBodyType(e.target.value as Exclude<BodyType, 'All'>)
+                    }
+                    className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  >
+                    <option value="SUV">SUV</option>
+                    <option value="Sedan">Sedan</option>
+                    <option value="Hatchback">Hatchback</option>
+                    <option value="Van / Mini Van">Van / Mini Van</option>
+                    <option value="Van">Van</option>
+                    <option value="Mini Van">Mini Van</option>
+                    <option value="Pickup">Pickup</option>
+                    <option value="Pick up">Pick up</option>
+                    <option value="Truck">Truck</option>
+                    <option value="Bus">Bus</option>
+                    <option value="Mini Bus">Mini Bus</option>
+                    <option value="Coupe">Coupe</option>
+                    <option value="Convertible">Convertible</option>
+                    <option value="Wagon">Wagon</option>
+                    <option value="Machinery">Machinery</option>
+                    <option value="Forklift">Forklift</option>
+                    <option value="Tractor">Tractor</option>
+                    <option value="Tractor Head">Tractor Head</option>
+                    <option value="Motorcycle">Motorcycle</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="add-year" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Year
+                  </label>
+                  <input
+                    id="add-year"
+                    type="number"
+                    min={1980}
+                    max={2030}
+                    value={year}
+                    onChange={(e) => setYear(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="add-mileage" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Mileage (km)
+                  </label>
+                  <input
+                    id="add-mileage"
+                    type="number"
+                    min={0}
+                    max={2000000}
+                    value={mileageKm}
+                    onChange={(e) => setMileageKm(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="add-engine" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Engine (cc)
+                  </label>
+                  <input
+                    id="add-engine"
+                    type="number"
+                    min={0}
+                    max={25000}
+                    value={engineCc}
+                    onChange={(e) => setEngineCc(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="add-fuel" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Fuel
+                  </label>
+                  <select
+                    id="add-fuel"
+                    value={fuel}
+                    onChange={(e) => setFuel(e.target.value as Vehicle['fuel'])}
+                    className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  >
+                    <option value="Gasoline">Gasoline</option>
+                    <option value="Petrol">Petrol</option>
+                    <option value="Hybrid">Hybrid</option>
+                    <option value="Electric">Electric</option>
+                    <option value="Diesel">Diesel</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="add-trans" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Transmission
+                  </label>
+                  <select
+                    id="add-trans"
+                    value={transmission}
+                    onChange={(e) =>
+                      setTransmission(e.target.value as Vehicle['transmission'])
+                    }
+                    className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  >
+                    <option value="Automatic">Automatic</option>
+                    <option value="CVT">CVT</option>
+                    <option value="Manual">Manual</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="add-drive" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Drivetrain
+                  </label>
+                  <select
+                    id="add-drive"
+                    value={drive}
+                    onChange={(e) => setDrive(e.target.value as Vehicle['drive'])}
+                    className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  >
+                    <option value="4WD">4WD</option>
+                    <option value="AWD">AWD</option>
+                    <option value="2WD">2WD</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="add-steering" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Steering
+                  </label>
+                  <select
+                    id="add-steering"
+                    value={steering}
+                    onChange={(e) => setSteering(e.target.value as SteeringSide)}
+                    className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  >
+                    <option value="RHD">RHD (Right-Hand Drive)</option>
+                    <option value="LHD">LHD (Left-Hand Drive)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="add-fob" className="block text-xs font-semibold text-slate-700 mb-1">
+                    FOB Price (USD) *
+                  </label>
+                  <input
+                    id="add-fob"
+                    type="number"
+                    required
+                    min={0}
+                    value={fobUsd}
+                    onChange={(e) => setFobUsd(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-sm font-mono font-bold bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="add-yard" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Japan Departure Yard
+                  </label>
+                  <select
+                    id="add-yard"
+                    value={yardPort}
+                    onChange={(e) =>
+                      setYardPort(e.target.value as Vehicle['yardPort'])
+                    }
+                    className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  >
+                    <option value="Yokohama">Yokohama</option>
+                    <option value="Nagoya">Nagoya</option>
+                    <option value="Kobe">Kobe</option>
+                    <option value="Hakata">Hakata</option>
+                    <option value="Osaka">Osaka</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="add-grade" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Auction Grade
+                  </label>
+                  <select
+                    id="add-grade"
+                    value={auctionGrade}
+                    onChange={(e) => setAuctionGrade(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  >
+                    <option value="5.0">5.0</option>
+                    <option value="4.5">4.5</option>
+                    <option value="4.0">4.0</option>
+                    <option value="3.5">3.5</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="add-color" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Exterior Color
+                  </label>
+                  <select
+                    id="add-color"
+                    value={color}
+                    onChange={(e) => setColor(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  >
+                    {color &&
+                      !(EXTERIOR_COLOR_OPTIONS as readonly string[]).includes(color) && (
+                        <option value={color}>{color}</option>
+                      )}
+                    {EXTERIOR_COLOR_OPTIONS.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-4 gap-2">
+                  <div>
+                    <label htmlFor="add-ext" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Ext
+                    </label>
+                    <input
+                      id="add-ext"
+                      type="text"
+                      value={exteriorGrade}
+                      onChange={(e) => setExteriorGrade(e.target.value)}
+                      className="w-full px-2 py-2 text-sm font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="add-int" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Int
+                    </label>
+                    <input
+                      id="add-int"
+                      type="text"
+                      value={interiorGrade}
+                      onChange={(e) => setInteriorGrade(e.target.value)}
+                      className="w-full px-2 py-2 text-sm font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="add-seats" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Seats
+                    </label>
+                    <input
+                      id="add-seats"
+                      type="number"
+                      min={1}
+                      max={80}
+                      value={seats}
+                      onChange={(e) => setSeats(Number(e.target.value))}
+                      className="w-full px-2 py-2 text-sm font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="add-doors" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Doors
+                    </label>
+                    <input
+                      id="add-doors"
+                      type="number"
+                      min={1}
+                      max={10}
+                      value={doors}
+                      onChange={(e) => setDoors(Number(e.target.value))}
+                      className="w-full px-2 py-2 text-sm font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                {/* Stock Type & Port Balance Configuration */}
+                <div className="sm:col-span-2 lg:col-span-3 p-4 bg-[#F8F9FA] border border-slate-200 rounded-xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900">
+                      Stock Type &amp; Dispatch Allocation
+                    </span>
+                    <span className="text-[11px] font-medium text-slate-500">
+                      {stockLocation === 'Japan Yard'
+                        ? 'Publishes to Regular Stock (/used-cars)'
+                        : 'Publishes exclusively to Port Balance (/port-balance)'}
+                    </span>
+                  </div>
+
+                  <div
+                    className={`grid grid-cols-1 gap-3 ${
+                      stockLocation === 'Japan Yard'
+                        ? 'md:grid-cols-4'
+                        : 'sm:grid-cols-2 lg:grid-cols-4'
+                    }`}
+                  >
+                    <div className={stockLocation === 'Japan Yard' ? 'md:col-span-2' : ''}>
+                      <label htmlFor="add-stock-loc" className="block text-xs font-semibold text-slate-700 mb-1">
+                        Stock Type
+                      </label>
+                      <select
+                        id="add-stock-loc"
+                        value={stockLocation}
+                        onChange={(e) => {
+                          const nextLoc = e.target.value as StockLocationType;
+                          setStockLocation(nextLoc);
+                          if (nextLoc === 'Port Balance (At Port)') {
+                            setTrackingStage('At Port');
+                          } else if (nextLoc === 'Port Balance (In Transit)') {
+                            setTrackingStage('In Transit');
+                          }
+                        }}
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                      >
+                        <option value="Japan Yard">Japan Yard Stock (Regular Export)</option>
+                        <option value="Port Balance (At Port)">Port Balance — Arrived at Port</option>
+                        <option value="Port Balance (In Transit)">Port Balance — In Transit (On Vessel)</option>
+                      </select>
+                    </div>
+
+                    {stockLocation === 'Japan Yard' ? (
+                      <div className="md:col-span-2">
+                        <label htmlFor="add-yard-availability" className="block text-xs font-semibold text-slate-700 mb-1">
+                          Yard Availability Badge
+                        </label>
+                        <select
+                          id="add-yard-availability"
+                          value={yardAvailability}
+                          onChange={(e) =>
+                            setYardAvailability(
+                              e.target.value as 'Ready to Ship' | 'New Arrival'
+                            )
+                          }
+                          className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                        >
+                          <option value="New Arrival">New Arrival</option>
+                          <option value="Ready to Ship">Ready to Ship</option>
+                        </select>
+                      </div>
+                    ) : (
+                      <>
+                        <div>
+                          <label htmlFor="add-pb-port" className="block text-xs font-semibold text-slate-700 mb-1">
+                            Dispatched To Port (Fixed)
+                          </label>
+                          <input
+                            id="add-pb-port"
+                            type="text"
+                            list="admin-port-suggestions"
+                            value={portBalancePort}
+                            onChange={(e) => setPortBalancePort(e.target.value)}
+                            placeholder="e.g. Kingston / Mombasa"
+                            className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                          />
+                          <datalist id="admin-port-suggestions">
+                            {DESTINATION_PORTS.map((port) => (
+                              <option
+                                key={port.id}
+                                value={port.portName}
+                              >{`${port.portName}, ${port.country}`}</option>
+                            ))}
+                          </datalist>
+                        </div>
+                        <div>
+                          <label htmlFor="add-pb-arrival-date" className="block text-xs font-semibold text-slate-700 mb-1">
+                            Expected Arrival Date (ETA)
+                          </label>
+                          <input
+                            id="add-pb-arrival-date"
+                            type="date"
+                            value={portArrivalDate}
+                            onChange={(e) => setPortArrivalDate(e.target.value)}
+                            className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="add-pb-tracking-stage" className="block text-xs font-semibold text-slate-700 mb-1">
+                            Live Port Tracker Stage
+                          </label>
+                          <select
+                            id="add-pb-tracking-stage"
+                            value={trackingStage}
+                            onChange={(e) =>
+                              setTrackingStage(e.target.value as PortTrackingStage)
+                            }
+                            className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                          >
+                            {PORT_TRACKING_STEPS.map((stage) => (
+                              <option key={stage} value={stage}>
+                                {stage}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor="add-pb-vessel" className="block text-xs font-semibold text-slate-700 mb-1">
+                            Vessel / Sailing (Optional)
+                          </label>
+                          <input
+                            id="add-pb-vessel"
+                            type="text"
+                            value={vesselName}
+                            onChange={(e) => setVesselName(e.target.value)}
+                            placeholder="e.g. MV Glovis Supreme"
+                            className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="add-pb-shipping" className="block text-xs font-semibold text-slate-700 mb-1">
+                            Shipping Method (Fixed)
+                          </label>
+                          <select
+                            id="add-pb-shipping"
+                            value={portShippingMethod}
+                            onChange={(e) =>
+                              setPortShippingMethod(e.target.value as ShippingMethod)
+                            }
+                            className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                          >
+                            <option value="Ro-Ro Vessel">Ro-Ro Vessel</option>
+                            <option value="Container (20ft)">Container (20ft)</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor="add-pb-deposit" className="block text-xs font-semibold text-slate-700 mb-1">
+                            Prior Deposit Paid (USD)
+                          </label>
+                          <input
+                            id="add-pb-deposit"
+                            type="number"
+                            min={0}
+                            value={depositUsd}
+                            onChange={(e) => setDepositUsd(Number(e.target.value))}
+                            className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="add-pb-balance" className="block text-xs font-semibold text-slate-700 mb-1">
+                            Remaining Balance Due (USD)
+                          </label>
+                          <input
+                            id="add-pb-balance"
+                            type="number"
+                            min={0}
+                            value={portBalanceUsd}
+                            onChange={(e) => setPortBalanceUsd(Number(e.target.value))}
+                            className="w-full px-3 py-2 text-sm font-mono font-bold bg-white border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Multi-Image Vehicle Gallery Manager */}
+                <div className="sm:col-span-2 lg:col-span-3 p-4 bg-[#F8F9FA] border border-slate-200 rounded-xl space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-display text-sm font-bold text-slate-950">
+                        Vehicle Carousel Photos ({galleryImages.length} / {MAX_VEHICLE_GALLERY_PHOTOS} limit)
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Add up to {MAX_VEHICLE_GALLERY_PHOTOS} photos for the storefront card carousel &amp; vehicle gallery. Photo #1 is the main cover.
+                      </p>
+                    </div>
+                    <span
+                      className={`font-mono text-xs font-semibold px-2.5 py-1 rounded-md border ${
+                        galleryImages.length >= MAX_VEHICLE_GALLERY_PHOTOS
+                          ? 'bg-amber-50 border-amber-300 text-amber-900'
+                          : 'bg-white border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {galleryImages.length} / {MAX_VEHICLE_GALLERY_PHOTOS} Photos
+                    </span>
+                  </div>
+
+                  {/* Gallery Thumbnail Strip */}
+                  {galleryImages.length > 0 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
+                      {galleryImages.map((img, idx) => (
+                        <div
+                          key={`${img.slice(0, 32)}-${idx}`}
+                          className={`bg-white rounded-lg overflow-hidden border ${
+                            idx === 0 ? 'border-[#B91C1C]' : 'border-slate-200'
+                          }`}
+                        >
+                          <div className="relative aspect-[4/3] bg-slate-100">
+                            <img
+                              src={img}
+                              alt={`Vehicle gallery ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveImage(idx)}
+                              aria-label={`Remove photo ${idx + 1}`}
+                              className="absolute top-1.5 right-1.5 p-1 rounded bg-slate-950/75 text-white hover:bg-[#B91C1C] cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                          <div className="px-2 py-1.5 flex items-center justify-between gap-1 text-[11px]">
+                            {idx === 0 ? (
+                              <span className="font-semibold text-[#B91C1C]">
+                                Cover #1
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleSetCover(idx)}
+                                className="font-medium text-slate-600 hover:text-slate-950 underline cursor-pointer"
+                              >
+                                Set Cover
+                              </button>
+                            )}
+                            <div className="flex items-center gap-1">
+                              {idx > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleMoveImage(idx, -1)}
+                                  aria-label={`Move photo ${idx + 1} left`}
+                                  className="px-1 py-0.5 text-[10px] font-mono bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+                                >
+                                  ←
+                                </button>
+                              )}
+                              {idx < galleryImages.length - 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleMoveImage(idx, 1)}
+                                  aria-label={`Move photo ${idx + 1} right`}
+                                  className="px-1 py-0.5 text-[10px] font-mono bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+                                >
+                                  →
+                                </button>
+                              )}
+                              <span className="font-mono text-slate-400">#{idx + 1}</span>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Multi-Upload and URL Adder */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+                    <div>
+                      <label
+                        htmlFor="add-upload-photo"
+                        className="block text-xs font-semibold text-slate-700 mb-1"
+                      >
+                        Upload Multiple Local Photos (Max {MAX_VEHICLE_GALLERY_PHOTOS}) {isProcessingImages ? '(Optimizing...)' : ''}
+                      </label>
+                      <input
+                        id="add-upload-photo"
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        disabled={
+                          isProcessingImages ||
+                          galleryImages.length >= MAX_VEHICLE_GALLERY_PHOTOS
+                        }
+                        onChange={handleImageFileUpload}
+                        className="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-900 file:text-white hover:file:bg-slate-800 cursor-pointer disabled:opacity-60"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="add-url-photo"
+                        className="block text-xs font-semibold text-slate-700 mb-1"
+                      >
+                        Or Append Image URL
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          id="add-url-photo"
+                          type="text"
+                          disabled={galleryImages.length >= MAX_VEHICLE_GALLERY_PHOTOS}
+                          value={urlInput}
+                          onChange={(e) => setUrlInput(e.target.value)}
+                          placeholder="https://..."
+                          className="flex-1 px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg disabled:opacity-60"
+                        />
+                        <button
+                          type="button"
+                          disabled={galleryImages.length >= MAX_VEHICLE_GALLERY_PHOTOS}
+                          onClick={handleAddImageUrl}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-lg cursor-pointer shrink-0 disabled:opacity-60"
+                        >
+                          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Add</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="sm:col-span-2 lg:col-span-3 space-y-3">
+                  {(() => {
+                    const parsedFeaturesList = featuresText
+                      .split(',')
+                      .map((f) => f.trim())
+                      .filter(Boolean);
+                    const totalOptionCount = parsedFeaturesList.length;
+
+                    return (
+                      <div className="bg-[#F8F9FA] border border-slate-200 rounded-xl p-4 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+                          <div>
+                            <p className="text-xs font-bold text-slate-900">
+                              Car Options Checklist (5 Categories)
+                            </p>
+                            <p className="text-[11px] text-slate-600">
+                              Tick the options fitted on this vehicle — synced automatically with the saved options list ({totalOptionCount} / 30 max).
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const merged = Array.from(
+                                  new Set([
+                                    ...parsedFeaturesList,
+                                    ...STANDARD_JDM_STARTER_OPTIONS,
+                                  ])
+                                );
+                                setFeaturesText(merged.join(', '));
+                              }}
+                              className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 rounded-md cursor-pointer"
+                            >
+                              + Standard JDM Package
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFeaturesText('')}
+                              className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 hover:bg-slate-100 text-slate-600 rounded-md cursor-pointer"
+                            >
+                              Clear All
+                            </button>
+                          </div>
+                        </div>
+
+                        {totalOptionCount > 30 && (
+                          <div className="p-2.5 bg-amber-50 border border-amber-300 rounded-lg text-[11px] font-medium text-amber-900">
+                            {totalOptionCount} options entered — cloud database stores up to 30 options per car, so keep your final selection within 30.
+                          </div>
+                        )}
+
+                        <div className="space-y-3.5">
+                          {CAR_OPTION_CATEGORIES.map((category) => (
+                            <div key={category.id} className="space-y-1.5">
+                              <h4 className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                                {category.title}
+                              </h4>
+                              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
+                                {category.options.map((opt) => {
+                                  const checked = isOptionCheckedInFeaturesList(
+                                    parsedFeaturesList,
+                                    opt
+                                  );
+                                  return (
+                                    <label
+                                      key={opt.label}
+                                      title={`${opt.whatItIs} Car location: ${opt.locationInCar}`}
+                                      className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md border text-xs cursor-pointer transition-colors ${
+                                        checked
+                                          ? 'bg-white border-slate-900 text-slate-950 font-semibold'
+                                          : 'bg-white/70 border-slate-200 text-slate-600 hover:border-slate-300'
+                                      }`}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() =>
+                                          setFeaturesText((prev) =>
+                                            toggleCarOptionInFeaturesText(prev, opt)
+                                          )
+                                        }
+                                        className="w-3.5 h-3.5 accent-[#B91C1C] shrink-0 cursor-pointer"
+                                      />
+                                      <span className="truncate">{opt.label}</span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="pt-2 border-t border-slate-200">
+                          <label
+                            htmlFor="add-features"
+                            className="block text-xs font-semibold text-slate-700 mb-1"
+                          >
+                            Equipped &amp; Custom Options (comma-separated, synced live)
+                          </label>
+                          <input
+                            id="add-features"
+                            type="text"
+                            value={featuresText}
+                            onChange={(e) => setFeaturesText(e.target.value)}
+                            placeholder="Air Conditioner, Power Steering, Push Start, Alloy Wheels..."
+                            className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <label htmlFor="add-note" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Yard Inspector Assessment
+                  </label>
+                  <textarea
+                    id="add-note"
+                    rows={2}
+                    value={inspectorNote}
+                    onChange={(e) => setInspectorNote(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                  />
+                </div>
+
+                {vehicleSaveError && (
+                  <div className="sm:col-span-2 lg:col-span-3 p-3.5 bg-red-50 border border-red-300 rounded-lg text-xs font-semibold text-[#B91C1C]">
+                    {vehicleSaveError}
+                  </div>
+                )}
+
+                <div className="sm:col-span-2 lg:col-span-3 pt-2 flex flex-wrap items-center gap-4">
+                  <button
+                    type="submit"
+                    disabled={isSavingVehicle || isProcessingImages}
+                    className="px-6 py-3 text-sm font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    {isProcessingImages
+                      ? 'Optimizing Photos...'
+                      : isSavingVehicle
+                        ? 'Saving to Export Stock...'
+                        : editingVehicleId
+                          ? 'Save Changes & Carousel Photos'
+                          : 'Publish Vehicle to Export Stock'}
+                  </button>
+                  {addedBanner && (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        Saved {addedBanner.year} {addedBanner.make} {addedBanner.model} ({addedBanner.stockNo})
+                      </span>
+                    </span>
+                  )}
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* TAB 3: MANAGE INVENTORY */}
+          {activeTab === 'inventory' && (
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="relative w-full sm:w-72">
+                    <Search
+                      className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="text"
+                      value={invSearch}
+                      onChange={(e) => setInvSearch(e.target.value)}
+                      placeholder="Filter stock no., make, model, chassis..."
+                      className="w-full pl-9 pr-3 py-2 text-xs bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div className="flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-lg text-xs">
+                    {(
+                      [
+                        { id: 'all', label: 'All' },
+                        { id: 'japan-yard', label: 'Japan Yard' },
+                        { id: 'port-balance', label: 'Port Balance' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setInvLocationFilter(opt.id)}
+                        className={`px-2.5 py-1 font-semibold rounded-md cursor-pointer ${
+                          invLocationFilter === opt.id
+                            ? 'bg-white text-slate-950 shadow-xs'
+                            : 'text-slate-600'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-xs text-slate-500 tabular-nums mr-1">
+                    {filteredInventory.length} units
+                  </span>
+
+                  {selectedVehicleIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const count = selectedVehicleIds.length;
+                        const res = await onBulkDeleteVehicles(selectedVehicleIds);
+                        if (res && !res.savedToServer) {
+                          setActionToast(
+                            res.error || 'Could not delete selected vehicles from cloud stock.'
+                          );
+                          return;
+                        }
+                        setSelectedVehicleIds([]);
+                        setActionToast(`Deleted ${count} selected vehicles.`);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Delete Selected ({selectedVehicleIds.length})</span>
+                    </button>
+                  )}
+
+                  {vehicles.length > 0 && (
+                    confirmClearStock ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const count = vehicles.length;
+                            const res = await onClearAllVehicles();
+                            setConfirmClearStock(false);
+                            if (res && !res.savedToServer) {
+                              setActionToast(
+                                res.error || 'Could not clear vehicles from cloud stock.'
+                              );
+                              return;
+                            }
+                            setSelectedVehicleIds([]);
+                            setActionToast(`Cleared all ${count} vehicles from stock.`);
+                          }}
+                          className="px-3 py-1.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer"
+                        >
+                          Confirm Clear All ({vehicles.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearStock(false)}
+                          className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearStock(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#B91C1C] bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Clear All Stock</span>
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+
+              {filteredInventory.length === 0 ? (
+                <div className="p-12 text-center space-y-3">
+                  <p className="font-display text-base font-bold text-slate-900">
+                    {vehicles.length === 0
+                      ? 'Inventory is empty'
+                      : 'No matching vehicles'}
+                  </p>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    {vehicles.length === 0
+                      ? 'All sample vehicles have been cleared. Click below to start adding your own live inventory.'
+                      : 'Try clearing your search or location filter to see remaining units.'}
+                  </p>
+                  {vehicles.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('add-car')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer"
+                    >
+                      <PlusCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Add Your First Vehicle</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-[#F8F9FA] border-b border-slate-200 text-slate-600">
+                        <th className="py-3 px-4 w-8">
+                          <input
+                            type="checkbox"
+                            aria-label="Select all visible vehicles"
+                            checked={
+                              filteredInventory.length > 0 &&
+                              filteredInventory.every((v) =>
+                                selectedVehicleIds.includes(v.id)
+                              )
+                            }
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedVehicleIds(filteredInventory.map((v) => v.id));
+                              } else {
+                                setSelectedVehicleIds([]);
+                              }
+                            }}
+                            className="rounded border-slate-300 cursor-pointer"
+                          />
+                        </th>
+                        <th className="py-3 px-4 font-semibold">Stock No.</th>
+                        <th className="py-3 px-4 font-semibold">Vehicle</th>
+                        <th className="py-3 px-4 font-semibold">Yard / Grade</th>
+                        <th className="py-3 px-4 font-semibold text-right">FOB (USD)</th>
+                        <th className="py-3 px-4 font-semibold">Status</th>
+                        <th className="py-3 px-4 font-semibold text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {filteredInventory.map((v) => (
+                        <tr key={v.id} className="hover:bg-slate-50">
+                          <td className="py-3 px-4">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${v.stockNo}`}
+                              checked={selectedVehicleIds.includes(v.id)}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setSelectedVehicleIds((prev) => [...prev, v.id]);
+                                } else {
+                                  setSelectedVehicleIds((prev) =>
+                                    prev.filter((id) => id !== v.id)
+                                  );
+                                }
+                              }}
+                              className="rounded border-slate-300 cursor-pointer"
+                            />
+                          </td>
+                          <td className="py-3 px-4 font-mono font-semibold text-slate-950 whitespace-nowrap">
+                            {v.stockNo}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="block font-semibold text-slate-900">
+                              {v.year} {v.make} {v.model}
+                            </span>
+                            <span className="font-mono text-[11px] text-slate-500">
+                              {v.chassisCode} · {v.mileageKm.toLocaleString()} km
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap text-slate-700">
+                            <span className="block">
+                              {v.yardPort} · Grade {v.auctionGrade}
+                            </span>
+                            {v.availability === 'Port Balance' && v.portBalancePort && (
+                              <span className="block text-[11px] font-semibold text-[#B91C1C]">
+                                {v.trackingStage ? `${v.trackingStage} · ` : ''}
+                                {v.portBalancePort}
+                                {formatPortArrivalDate(v.portArrivalDate)
+                                  ? ` · ETA ${formatPortArrivalDate(v.portArrivalDate)}`
+                                  : ''}
+                              </span>
+                            )}
+                            {v.availability === 'Port Balance' && v.vesselName && (
+                              <span className="block text-[10px] text-slate-500">
+                                {v.vesselName}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono font-bold text-slate-950 tabular-nums whitespace-nowrap">
+                            ${v.fobUsd.toLocaleString()}
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const nextAvailability: Vehicle['availability'] =
+                                  v.availability === 'Ready to Ship'
+                                    ? 'New Arrival'
+                                    : v.availability === 'New Arrival'
+                                      ? 'Port Balance'
+                                      : 'Ready to Ship';
+                                const res = await onUpdateVehicle({
+                                  ...v,
+                                  availability: nextAvailability,
+                                  stockLocation:
+                                    nextAvailability === 'Port Balance'
+                                      ? v.stockLocation && v.stockLocation !== 'Japan Yard'
+                                        ? v.stockLocation
+                                        : 'Port Balance (At Port)'
+                                      : 'Japan Yard',
+                                });
+                                if (res && !res.savedToServer) {
+                                  setActionToast(
+                                    res.error || 'Could not update vehicle status in cloud.'
+                                  );
+                                }
+                              }}
+                              className="text-xs font-medium text-slate-700 underline underline-offset-2 hover:text-[#B91C1C] cursor-pointer"
+                            >
+                              {v.availability}
+                            </button>
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
+                            <button
+                              type="button"
+                              onClick={() => startEditVehicle(v)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded cursor-pointer"
+                            >
+                              <Edit3 className="w-3 h-3" aria-hidden="true" />
+                              <span>Edit Post</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onViewVehiclePage(v)}
+                              className="px-2.5 py-1 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 rounded cursor-pointer"
+                            >
+                              View Page
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const res = await onDeleteVehicle(v.id);
+                                if (res && !res.savedToServer) {
+                                  setActionToast(
+                                    res.error ||
+                                      `Could not delete ${v.stockNo} from cloud stock.`
+                                  );
+                                  return;
+                                }
+                                setSelectedVehicleIds((prev) =>
+                                  prev.filter((id) => id !== v.id)
+                                );
+                                setActionToast(`Deleted ${v.year} ${v.make} ${v.model} (${v.stockNo}).`);
+                              }}
+                              aria-label={`Remove ${v.stockNo}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#B91C1C] bg-red-50 hover:bg-red-100 rounded cursor-pointer align-middle"
+                            >
+                              <Trash2 className="w-3 h-3" aria-hidden="true" />
+                              <span>Delete</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 4: WORDPRESS-STYLE BLOG CMS */}
+          {activeTab === 'blog-posts' && (
+            <div className="space-y-6">
+              {blogNotice && (
+                <div className="bg-white border border-emerald-200 rounded-xl p-4 flex items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-2 text-emerald-800 font-semibold">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{blogNotice}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setBlogNotice(null)}
+                    className="text-slate-500 hover:text-slate-900 underline cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
+              {blogError && (
+                <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-center justify-between gap-3 text-xs text-amber-900 font-medium">
+                  <span>{blogError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setBlogError(null)}
+                    className="text-amber-800 hover:text-amber-950 underline cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
+              {/* WordPress-Style Post Editor */}
+              <form
+                onSubmit={handleBlogSubmit}
+                className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+              >
+                {/* Left: Main Content Editor */}
+                <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+                    <div>
+                      <h2 className="font-display text-lg font-bold text-slate-950">
+                        {editingPostId ? 'Edit Blog Post' : 'Add New Blog Post'}
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Create export guides, VIN inspection explainers, or Port Balance announcements.
+                      </p>
+                    </div>
+                    {editingPostId && (
+                      <button
+                        type="button"
+                        onClick={resetBlogEditor}
+                        className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                      >
+                        Cancel Edit
+                      </button>
+                    )}
+                  </div>
+
+                  <div>
+                    <label htmlFor="wp-title" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Post Title *
+                    </label>
+                    <input
+                      id="wp-title"
+                      type="text"
+                      required
+                      value={blogTitle}
+                      onChange={(e) => handleBlogTitleChange(e.target.value)}
+                      placeholder="Enter article headline (e.g. How to Verify a Japanese VIN Report Before Bidding)..."
+                      className="w-full px-3.5 py-2.5 text-sm font-display font-bold bg-[#F8F9FA] border border-slate-300 rounded-lg focus:outline-none focus:border-[#B91C1C]"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="wp-slug" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Permalink Slug
+                    </label>
+                    <div className="flex items-center bg-[#F8F9FA] border border-slate-300 rounded-lg overflow-hidden text-xs">
+                      <span className="px-3 py-2 bg-slate-100 text-slate-500 font-mono border-r border-slate-300">
+                        /blog/
+                      </span>
+                      <input
+                        id="wp-slug"
+                        type="text"
+                        value={blogSlug}
+                        onChange={(e) => {
+                          setSlugManual(true);
+                          setBlogSlug(toSlug(e.target.value));
+                        }}
+                        placeholder="article-url-slug"
+                        className="flex-1 px-3 py-2 font-mono bg-transparent focus:outline-none text-slate-900"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Formatting Toolbar */}
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                      <label htmlFor="wp-content" className="text-xs font-semibold text-slate-700">
+                        Article Body *
+                      </label>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => appendBlogBlock('## Section Heading')}
+                          className="px-2.5 py-1 font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 rounded cursor-pointer"
+                        >
+                          + H2 Heading
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            appendBlogBlock('- Bullet point one\n- Bullet point two')
+                          }
+                          className="px-2.5 py-1 font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 rounded cursor-pointer"
+                        >
+                          + Bullet List
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            appendBlogBlock('> Key Buyer Takeaway: Verify chassis history before wire transfer.')
+                          }
+                          className="px-2.5 py-1 font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 rounded cursor-pointer"
+                        >
+                          + Quote Block
+                        </button>
+                      </div>
+                    </div>
+                    <textarea
+                      id="wp-content"
+                      rows={11}
+                      required
+                      value={blogContent}
+                      onChange={(e) => setBlogContent(e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-sm font-sans bg-[#F8F9FA] border border-slate-300 rounded-lg focus:outline-none focus:border-[#B91C1C] leading-relaxed"
+                    />
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Separate paragraphs with a blank line. Prefix lines with <code className="font-mono">## </code> for headings, <code className="font-mono">- </code> for bullet lists, or <code className="font-mono">&gt; </code> for callout quotes.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label htmlFor="wp-excerpt" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Summary Excerpt (shown on Blog index cards)
+                    </label>
+                    <textarea
+                      id="wp-excerpt"
+                      rows={2}
+                      value={blogExcerpt}
+                      onChange={(e) => setBlogExcerpt(e.target.value)}
+                      placeholder="Short 1–2 sentence summary (auto-generated from body if left blank)..."
+                      className="w-full px-3 py-2 text-xs bg-[#F8F9FA] border border-slate-300 rounded-lg focus:outline-none focus:border-[#B91C1C]"
+                    />
+                  </div>
+                </div>
+
+                {/* Right: WordPress Publish & Media Sidebar */}
+                <div className="lg:col-span-4 space-y-5">
+                  <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                    <div className="px-4 py-3 bg-[#0F172A] text-white">
+                      <h3 className="font-display text-sm font-bold">Publish Settings</h3>
+                    </div>
+                    <div className="p-4 space-y-3 text-xs">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label htmlFor="wp-status" className="block font-semibold text-slate-700 mb-1">
+                            Status
+                          </label>
+                          <select
+                            id="wp-status"
+                            value={blogStatus}
+                            onChange={(e) =>
+                              setBlogStatus(e.target.value as 'Published' | 'Draft')
+                            }
+                            className="w-full px-2.5 py-2 bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                          >
+                            <option value="Published">Published</option>
+                            <option value="Draft">Draft</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor="wp-read" className="block font-semibold text-slate-700 mb-1">
+                            Read (min)
+                          </label>
+                          <input
+                            id="wp-read"
+                            type="number"
+                            min={1}
+                            max={30}
+                            value={blogReadMinutes}
+                            onChange={(e) => setBlogReadMinutes(Number(e.target.value))}
+                            className="w-full px-2.5 py-2 font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="wp-category" className="block font-semibold text-slate-700 mb-1">
+                          Category
+                        </label>
+                        <select
+                          id="wp-category"
+                          value={blogCategory}
+                          onChange={(e) => setBlogCategory(e.target.value as BlogCategory)}
+                          className="w-full px-3 py-2 bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                        >
+                          <option value="Buying Guides">Buying Guides</option>
+                          <option value="VIN & Inspection">VIN &amp; Inspection</option>
+                          <option value="Port Balance">Port Balance</option>
+                          <option value="Shipping & Ports">Shipping &amp; Ports</option>
+                          <option value="Auction Tips">Auction Tips</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label htmlFor="wp-author" className="block font-semibold text-slate-700 mb-1">
+                          Author Byline
+                        </label>
+                        <input
+                          id="wp-author"
+                          type="text"
+                          value={blogAuthor}
+                          onChange={(e) => setBlogAuthor(e.target.value)}
+                          className="w-full px-3 py-2 bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                        />
+                      </div>
+
+                      <div>
+                        <label htmlFor="wp-tags" className="block font-semibold text-slate-700 mb-1">
+                          Tags (comma-separated)
+                        </label>
+                        <input
+                          id="wp-tags"
+                          type="text"
+                          value={blogTagsText}
+                          onChange={(e) => setBlogTagsText(e.target.value)}
+                          className="w-full px-3 py-2 bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={isSavingBlog}
+                        className="w-full py-2.5 px-4 font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer disabled:opacity-60"
+                      >
+                        {isSavingBlog
+                          ? 'Saving Post...'
+                          : editingPostId
+                            ? 'Update Blog Post'
+                            : blogStatus === 'Published'
+                              ? 'Publish Post'
+                              : 'Save as Draft'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Featured Image Panel */}
+                  <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
+                    <h3 className="font-display text-sm font-bold text-slate-950">
+                      Featured Image
+                    </h3>
+                    <div className="aspect-[16/10] w-full rounded-lg overflow-hidden bg-slate-100 border border-slate-200">
+                      <img
+                        src={blogCoverImage}
+                        alt="Featured cover preview"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg cursor-pointer">
+                        <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Upload Featured Image</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleBlogCoverUpload}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={blogCoverUrlInput}
+                        onChange={(e) => setBlogCoverUrlInput(e.target.value)}
+                        placeholder="Or paste image path/URL..."
+                        className="flex-1 px-2.5 py-1.5 bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (blogCoverUrlInput.trim()) {
+                            setBlogCoverImage(blogCoverUrlInput.trim());
+                            setBlogCoverUrlInput('');
+                          }
+                        }}
+                        className="px-3 py-1.5 font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg cursor-pointer"
+                      >
+                        Apply
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </form>
+
+              {/* All Blog Posts Table (WordPress Posts List) */}
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-base font-bold text-slate-950">
+                      All Blog Posts ({blogPosts.length})
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Manage published articles, toggle drafts, edit copy, or preview live pages.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative w-full sm:w-64">
+                      <Search
+                        className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="text"
+                        value={blogSearch}
+                        onChange={(e) => setBlogSearch(e.target.value)}
+                        placeholder="Filter posts..."
+                        className="w-full pl-8 pr-3 py-1.5 text-xs bg-[#F8F9FA] border border-slate-300 rounded-lg focus:outline-none focus:border-[#B91C1C]"
+                      />
+                    </div>
+                    {blogPosts.length > 0 && (
+                      confirmClearBlogs ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const count = blogPosts.length;
+                              onClearAllBlogPosts();
+                              setConfirmClearBlogs(false);
+                              setActionToast(`Deleted all ${count} blog posts.`);
+                            }}
+                            className="px-3 py-1.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer"
+                          >
+                            Confirm Clear All ({blogPosts.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmClearBlogs(false)}
+                            className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearBlogs(true)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#B91C1C] bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Clear All Posts</span>
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-[#F8F9FA] border-b border-slate-200 text-slate-600">
+                        <th className="py-3 px-4 font-semibold">Article</th>
+                        <th className="py-3 px-4 font-semibold">Category</th>
+                        <th className="py-3 px-4 font-semibold">Status</th>
+                        <th className="py-3 px-4 font-semibold">Date</th>
+                        <th className="py-3 px-4 font-semibold text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {filteredBlogPosts.map((post) => (
+                        <tr key={post.id} className="hover:bg-slate-50">
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-3">
+                              <img
+                                src={post.coverImage}
+                                alt={post.title}
+                                className="w-14 h-10 rounded object-cover bg-slate-100 shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <p className="font-semibold text-slate-950 truncate max-w-md">
+                                  {post.title}
+                                </p>
+                                <p className="font-mono text-[11px] text-slate-500 truncate max-w-md">
+                                  /blog/{post.slug}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap font-medium text-slate-700">
+                            {post.category}
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateBlogPost({
+                                  ...post,
+                                  status:
+                                    post.status === 'Published' ? 'Draft' : 'Published',
+                                })
+                              }
+                              className={`font-mono font-semibold underline underline-offset-2 cursor-pointer ${
+                                post.status === 'Published'
+                                  ? 'text-emerald-700'
+                                  : 'text-amber-700'
+                              }`}
+                            >
+                              {post.status}
+                            </button>
+                          </td>
+                          <td className="py-3 px-4 font-mono text-slate-600 tabular-nums whitespace-nowrap">
+                            {post.publishedAt}
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onViewBlogPost(post)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 rounded cursor-pointer"
+                            >
+                              <Eye className="w-3 h-3" aria-hidden="true" />
+                              <span>View</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => startEditBlogPost(post)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded cursor-pointer"
+                            >
+                              <Edit3 className="w-3 h-3" aria-hidden="true" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onDeleteBlogPost(post.id);
+                                setActionToast(`Deleted blog post "${post.title}".`);
+                              }}
+                              aria-label={`Delete post ${post.title}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#B91C1C] bg-red-50 hover:bg-red-100 rounded cursor-pointer align-middle"
+                            >
+                              <Trash2 className="w-3 h-3" aria-hidden="true" />
+                              <span>Delete</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 6: STAFF USER DETAILS & CLOUD ADMIN REGISTRY */}
+          {activeTab === 'users' && (
+            <div className="space-y-6">
+              {/* Signed-In User Detail Card */}
+              <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-5 h-5 text-[#B91C1C]" aria-hidden="true" />
+                    <h2 className="font-display text-lg font-bold text-slate-950">
+                      Active Staff Profile Details
+                    </h2>
+                  </div>
+                  <span className="font-mono text-xs font-semibold text-emerald-700">
+                    Authenticated Session
+                  </span>
+                </div>
+
+                <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+                  <div className="p-3.5 bg-[#F8F9FA] border border-slate-200 rounded-lg">
+                    <dt className="text-slate-500">Full Name</dt>
+                    <dd className="font-display font-bold text-slate-950 mt-0.5 text-sm">
+                      {currentUser.fullName}
+                    </dd>
+                  </div>
+                  <div className="p-3.5 bg-[#F8F9FA] border border-slate-200 rounded-lg">
+                    <dt className="text-slate-500">Login ID / Account</dt>
+                    <dd className="font-mono font-semibold text-slate-950 mt-0.5 break-all">
+                      {currentUser.email}
+                    </dd>
+                  </div>
+                  <div className="p-3.5 bg-[#F8F9FA] border border-slate-200 rounded-lg">
+                    <dt className="text-slate-500">Role</dt>
+                    <dd className="font-semibold text-[#B91C1C] mt-0.5">
+                      {currentUser.role}
+                    </dd>
+                  </div>
+                  <div className="p-3.5 bg-[#F8F9FA] border border-slate-200 rounded-lg">
+                    <dt className="text-slate-500">Assigned Desk</dt>
+                    <dd className="font-semibold text-slate-900 mt-0.5 truncate">
+                      {currentUser.portDesk}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+
+              {canManageUsers ? (
+                <>
+                  {/* Create Employee Account Without Sharing Owner Email */}
+                  <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
+                      <div className="flex items-center gap-2">
+                        <UserPlus className="w-5 h-5 text-slate-900" aria-hidden="true" />
+                        <div>
+                          <h2 className="font-display text-lg font-bold text-slate-950">
+                            Authorize Employee Portal Login (Owner Only)
+                          </h2>
+                          <p className="text-xs text-slate-500">
+                            Only {PRIMARY_ADMIN_EMAIL} can add, edit, or delete staff accounts — regardless of Super Admin role.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-lg text-xs">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUserProvisionMode('gmail');
+                            setUserError(null);
+                            setNeedsEmailProviderSetup(false);
+                          }}
+                          className={`px-3 py-1.5 font-semibold rounded-md cursor-pointer ${
+                            userProvisionMode === 'gmail'
+                              ? 'bg-white text-slate-950 shadow-xs'
+                              : 'text-slate-600'
+                          }`}
+                        >
+                          Employee Own Gmail (Instant)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUserProvisionMode('username');
+                            setUserError(null);
+                            setNeedsEmailProviderSetup(false);
+                          }}
+                          className={`px-3 py-1.5 font-semibold rounded-md cursor-pointer ${
+                            userProvisionMode === 'username'
+                              ? 'bg-white text-slate-950 shadow-xs'
+                              : 'text-slate-600'
+                          }`}
+                        >
+                          Staff Username + Password
+                        </button>
+                      </div>
+                    </div>
+
+                    {userNotice && (
+                      <div className="p-3 bg-[#F8F9FA] border border-emerald-200 rounded-lg text-xs text-emerald-800 font-semibold flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>{userNotice}</span>
+                      </div>
+                    )}
+
+                    {createdEmployeeCard && (
+                      <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-xl space-y-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-display font-bold text-emerald-950 text-sm">
+                            Employee Access Ready ({createdEmployeeCard.fullName})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const msg =
+                                createdEmployeeCard.mode === 'gmail'
+                                  ? `Pjs Venture Staff Portal Access\nURL: ${window.location.origin}/staff-portal\nSign in with Google using your own Gmail: ${createdEmployeeCard.loginId}\nRole: ${createdEmployeeCard.role}`
+                                  : `Pjs Venture Staff Portal Login\nURL: ${window.location.origin}/staff-portal\nStaff Username: ${createdEmployeeCard.loginId}\nPassword: ${createdEmployeeCard.password || ''}\nRole: ${createdEmployeeCard.role}`;
+                              navigator.clipboard?.writeText(msg);
+                              setCopiedCreds(true);
+                              setTimeout(() => setCopiedCreds(false), 2500);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg cursor-pointer"
+                          >
+                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{copiedCreds ? 'Copied Instructions' : 'Copy Login Details'}</span>
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono bg-white border border-emerald-200 rounded-lg p-3 text-slate-900">
+                          <div>
+                            <span className="block text-[10px] text-slate-500 font-sans">Portal URL</span>
+                            <span>/staff-portal</span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] text-slate-500 font-sans">
+                              {createdEmployeeCard.mode === 'gmail' ? 'Authorized Employee Gmail' : 'Staff Username'}
+                            </span>
+                            <span className="font-bold break-all">{createdEmployeeCard.loginId}</span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] text-slate-500 font-sans">
+                              {createdEmployeeCard.mode === 'gmail' ? 'Sign-In Method' : 'Password'}
+                            </span>
+                            <span className="font-bold">
+                              {createdEmployeeCard.mode === 'gmail'
+                                ? 'Click "Sign in with Google"'
+                                : createdEmployeeCard.password}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-emerald-900">
+                          Safe to share: your personal owner Gmail is never revealed or accessible from this employee account.
+                        </p>
+                      </div>
+                    )}
+
+                    {userError && (
+                      <div className="p-3.5 bg-red-50 border border-red-200 rounded-lg text-xs text-[#B91C1C] font-semibold space-y-2">
+                        <p>{userError}</p>
+                        {needsEmailProviderSetup && (
+                          <p className="font-normal text-slate-800">
+                            Quick 1-time Firebase setting: Open{' '}
+                            <a
+                              href={FIREBASE_AUTH_PROVIDERS_URL}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-semibold text-[#B91C1C] underline"
+                            >
+                              Firebase Authentication Sign-in Providers
+                            </a>{' '}
+                            → click <strong>Add new provider</strong> → select <strong>Email/Password</strong> → enable &amp; save.
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {userProvisionMode === 'gmail' ? (
+                      <form
+                        onSubmit={handleAuthorizeEmployeeEmail}
+                        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs"
+                      >
+                        <div>
+                          <label htmlFor="inv-name" className="block font-semibold text-slate-700 mb-1">
+                            Employee Name *
+                          </label>
+                          <input
+                            id="inv-name"
+                            type="text"
+                            required
+                            value={newUserName}
+                            onChange={(e) => setNewUserName(e.target.value)}
+                            placeholder="e.g. Naseeb Saleem"
+                            className="w-full px-3 py-2 bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="inv-email" className="block font-semibold text-slate-700 mb-1">
+                            Employee&apos;s Own Gmail *
+                          </label>
+                          <input
+                            id="inv-email"
+                            type="email"
+                            required
+                            value={newUserEmail}
+                            onChange={(e) => setNewUserEmail(e.target.value)}
+                            placeholder="employee.own@gmail.com"
+                            className="w-full px-3 py-2 bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="inv-role" className="block font-semibold text-slate-700 mb-1">
+                            Role
+                          </label>
+                          <select
+                            id="inv-role"
+                            value={newUserRole}
+                            onChange={(e) => setNewUserRole(e.target.value as StaffRole)}
+                            className="w-full px-3 py-2 bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                          >
+                            <option value="Export Coordinator">Export Coordinator</option>
+                            <option value="Blog Editor">Blog Editor</option>
+                            <option value="Super Admin">Super Admin</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor="inv-desk" className="block font-semibold text-slate-700 mb-1">
+                            Office / Desk
+                          </label>
+                          <input
+                            id="inv-desk"
+                            type="text"
+                            value={newUserDesk}
+                            onChange={(e) => setNewUserDesk(e.target.value)}
+                            className="w-full px-3 py-2 bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 lg:col-span-4 flex justify-end pt-1">
+                          <button
+                            type="submit"
+                            disabled={creatingEmployee}
+                            className="px-5 py-2.5 font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer disabled:opacity-60"
+                          >
+                            {creatingEmployee ? 'Authorizing...' : 'Authorize Employee Gmail'}
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <form
+                        onSubmit={handleCreateEmployeeWithPassword}
+                        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs"
+                      >
+                        <div>
+                          <label htmlFor="emp-name" className="block font-semibold text-slate-700 mb-1">
+                            Employee Name *
+                          </label>
+                          <input
+                            id="emp-name"
+                            type="text"
+                            required
+                            value={newUserName}
+                            onChange={(e) => setNewUserName(e.target.value)}
+                            placeholder="e.g. Ali Raza"
+                            className="w-full px-3 py-2 bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="emp-username" className="block font-semibold text-slate-700 mb-1">
+                            Staff Username *
+                          </label>
+                          <input
+                            id="emp-username"
+                            type="text"
+                            required
+                            minLength={2}
+                            value={newUserUsername}
+                            onChange={(e) => setNewUserUsername(e.target.value)}
+                            placeholder="e.g. ali.export"
+                            className="w-full px-3 py-2 font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="emp-role" className="block font-semibold text-slate-700 mb-1">
+                            Role
+                          </label>
+                          <select
+                            id="emp-role"
+                            value={newUserRole}
+                            onChange={(e) => setNewUserRole(e.target.value as StaffRole)}
+                            className="w-full px-3 py-2 bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                          >
+                            <option value="Export Coordinator">Export Coordinator</option>
+                            <option value="Blog Editor">Blog Editor</option>
+                            <option value="Super Admin">Super Admin</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor="emp-desk" className="block font-semibold text-slate-700 mb-1">
+                            Office / Desk
+                          </label>
+                          <input
+                            id="emp-desk"
+                            type="text"
+                            value={newUserDesk}
+                            onChange={(e) => setNewUserDesk(e.target.value)}
+                            className="w-full px-3 py-2 bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="emp-pass" className="block font-semibold text-slate-700 mb-1">
+                            Password (6+ chars) *
+                          </label>
+                          <input
+                            id="emp-pass"
+                            type="password"
+                            required
+                            minLength={6}
+                            value={newUserPassword}
+                            onChange={(e) => setNewUserPassword(e.target.value)}
+                            placeholder="Min 6 characters"
+                            className="w-full px-3 py-2 bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 lg:col-span-5 flex justify-end pt-1">
+                          <button
+                            type="submit"
+                            disabled={creatingEmployee}
+                            className="px-5 py-2.5 font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer disabled:opacity-60"
+                          >
+                            {creatingEmployee ? 'Creating Login...' : 'Create Employee Login'}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+
+                  {/* Inline Edit Staff Modal/Panel (Owner Only) */}
+                  {editingStaffTarget && (
+                    <form
+                      onSubmit={handleSaveEditStaff}
+                      className="bg-amber-50/70 border border-amber-300 rounded-xl p-5 space-y-3 text-xs"
+                    >
+                      <div className="flex items-center justify-between">
+                        <h3 className="font-display text-sm font-bold text-slate-950">
+                          Edit Staff Account ({editingStaffTarget.loginLabel})
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => setEditingStaffTarget(null)}
+                          className="p-1 text-slate-500 hover:text-slate-900 cursor-pointer"
+                          aria-label="Cancel staff edit"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label htmlFor="edit-staff-name" className="block font-semibold text-slate-700 mb-1">
+                            Full Name *
+                          </label>
+                          <input
+                            id="edit-staff-name"
+                            type="text"
+                            required
+                            value={editingStaffTarget.fullName}
+                            onChange={(e) =>
+                              setEditingStaffTarget((prev) =>
+                                prev ? { ...prev, fullName: e.target.value } : null
+                              )
+                            }
+                            className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="edit-staff-role" className="block font-semibold text-slate-700 mb-1">
+                            Role
+                          </label>
+                          <select
+                            id="edit-staff-role"
+                            value={editingStaffTarget.role}
+                            onChange={(e) =>
+                              setEditingStaffTarget((prev) =>
+                                prev ? { ...prev, role: e.target.value as StaffRole } : null
+                              )
+                            }
+                            className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                          >
+                            <option value="Export Coordinator">Export Coordinator</option>
+                            <option value="Blog Editor">Blog Editor</option>
+                            <option value="Super Admin">Super Admin</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor="edit-staff-desk" className="block font-semibold text-slate-700 mb-1">
+                            Office / Desk
+                          </label>
+                          <input
+                            id="edit-staff-desk"
+                            type="text"
+                            value={editingStaffTarget.portDesk}
+                            onChange={(e) =>
+                              setEditingStaffTarget((prev) =>
+                                prev ? { ...prev, portDesk: e.target.value } : null
+                              )
+                            }
+                            className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex justify-end gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setEditingStaffTarget(null)}
+                          className="px-4 py-2 font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingStaffEdit}
+                          className="px-4 py-2 font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer disabled:opacity-60"
+                        >
+                          {savingStaffEdit ? 'Saving...' : 'Save Changes'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* Cloud Staff Directory Table */}
+                  <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                    <div className="px-5 py-4 border-b border-slate-200">
+                      <h3 className="font-display text-base font-bold text-slate-950">
+                        Authorized Staff Accounts ({cloudAdmins.length + staffInvites.length + 1})
+                      </h3>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-[#F8F9FA] border-b border-slate-200 text-slate-600">
+                            <th className="py-3 px-4 font-semibold">Name</th>
+                            <th className="py-3 px-4 font-semibold">Staff Login ID / Gmail</th>
+                            <th className="py-3 px-4 font-semibold">Role</th>
+                            <th className="py-3 px-4 font-semibold">Desk</th>
+                            <th className="py-3 px-4 font-semibold text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          <tr className="bg-slate-50/70">
+                            <td className="py-3 px-4 font-semibold text-slate-950 whitespace-nowrap">
+                              Store Owner (Primary)
+                            </td>
+                            <td className="py-3 px-4 font-mono text-slate-700 whitespace-nowrap">
+                              {PRIMARY_ADMIN_EMAIL}
+                            </td>
+                            <td className="py-3 px-4 font-medium text-[#B91C1C] whitespace-nowrap">
+                              Super Admin (Owner)
+                            </td>
+                            <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
+                              Yokohama HQ
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono text-[11px] text-slate-400">
+                              Protected
+                            </td>
+                          </tr>
+                          {staffInvites.map((inv) => (
+                            <tr key={`inv-${inv.id}`} className="hover:bg-slate-50">
+                              <td className="py-3 px-4 font-semibold text-slate-950 whitespace-nowrap">
+                                {inv.fullName}
+                              </td>
+                              <td className="py-3 px-4 font-mono text-slate-700 whitespace-nowrap">
+                                {inv.email} (Google Sign-In)
+                              </td>
+                              <td className="py-3 px-4 font-medium text-slate-800 whitespace-nowrap">
+                                {inv.role}
+                              </td>
+                              <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
+                                {inv.portDesk || 'Export Desk'}
+                              </td>
+                              <td className="py-3 px-4 text-right whitespace-nowrap">
+                                {inv.email !== firebaseUser.email?.toLowerCase() ? (
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setEditingStaffTarget({
+                                          kind: 'invite',
+                                          id: inv.id,
+                                          loginLabel: inv.email,
+                                          fullName: inv.fullName,
+                                          role: inv.role,
+                                          portDesk: inv.portDesk || 'Yokohama Export Desk',
+                                        })
+                                      }
+                                      aria-label={`Edit ${inv.fullName}`}
+                                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+                                    >
+                                      <Edit3 className="w-3 h-3" aria-hidden="true" />
+                                      <span>Edit</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteStaffInvite(inv.id)}
+                                      aria-label={`Revoke access ${inv.fullName}`}
+                                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#B91C1C] bg-red-50 hover:bg-red-100 rounded cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                      <span>Delete</span>
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span className="font-mono text-[11px] text-slate-400">
+                                    Current
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                          {cloudAdmins.map((u) => (
+                            <tr key={u.uid} className="hover:bg-slate-50">
+                              <td className="py-3 px-4 font-semibold text-slate-950 whitespace-nowrap">
+                                {u.fullName}
+                              </td>
+                              <td className="py-3 px-4 font-mono text-slate-700 whitespace-nowrap">
+                                {u.username ? `${u.username} (Staff Login)` : u.email}
+                              </td>
+                              <td className="py-3 px-4 font-medium text-slate-800 whitespace-nowrap">
+                                {u.role}
+                              </td>
+                              <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
+                                {u.portDesk || 'Export Desk'}
+                              </td>
+                              <td className="py-3 px-4 text-right whitespace-nowrap">
+                                {u.uid !== firebaseUser.uid ? (
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setEditingStaffTarget({
+                                          kind: 'admin',
+                                          id: u.uid,
+                                          loginLabel: u.username || u.email,
+                                          fullName: u.fullName,
+                                          role: u.role,
+                                          portDesk: u.portDesk || 'Yokohama Export Desk',
+                                        })
+                                      }
+                                      aria-label={`Edit ${u.fullName}`}
+                                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+                                    >
+                                      <Edit3 className="w-3 h-3" aria-hidden="true" />
+                                      <span>Edit</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteCloudAdmin(u.uid)}
+                                      aria-label={`Revoke access ${u.fullName}`}
+                                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#B91C1C] bg-red-50 hover:bg-red-100 rounded cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                      <span>Delete</span>
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span className="font-mono text-[11px] text-slate-400">
+                                    Current
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="bg-white border border-slate-200 rounded-xl p-5 text-xs text-slate-600 space-y-1">
+                  <p className="font-semibold text-slate-900">
+                    Owner-Only User Management
+                  </p>
+                  <p>
+                    Only the Store Owner (<span className="font-mono font-semibold text-slate-800">{PRIMARY_ADMIN_EMAIL}</span>) can add, edit, or delete employee login accounts, regardless of Super Admin role.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

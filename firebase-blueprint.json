@@ -1,0 +1,307 @@
+{
+  "entities": {
+    "Vehicle": {
+      "title": "Vehicle",
+      "description": "Export-ready Japanese used vehicle listed in Pjs Venture catalog or Port Balance stock.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "stockNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "make": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "trim": { "type": "string", "maxLength": 100 },
+        "year": { "type": "number" },
+        "month": { "type": "number" },
+        "bodyType": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "chassisCode": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "engineCc": { "type": "number" },
+        "fuel": { "type": "string", "enum": ["Petrol", "Gasoline", "Diesel", "Hybrid", "Electric"] },
+        "transmission": { "type": "string", "enum": ["Automatic", "CVT", "Manual"] },
+        "drive": { "type": "string", "enum": ["4WD", "2WD", "AWD"] },
+        "steering": { "type": "string", "enum": ["RHD", "LHD"] },
+        "mileageKm": { "type": "number" },
+        "color": { "type": "string", "maxLength": 60 },
+        "seats": { "type": "number" },
+        "doors": { "type": "number" },
+        "auctionGrade": { "type": "string", "maxLength": 16 },
+        "interiorGrade": { "type": "string", "maxLength": 16 },
+        "exteriorGrade": { "type": "string", "maxLength": 16 },
+        "yardPort": { "type": "string", "enum": ["Yokohama", "Nagoya", "Kobe", "Hakata", "Osaka"] },
+        "stockCountry": { "type": "string", "maxLength": 60 },
+        "stockLocation": { "type": "string", "enum": ["Japan Yard", "Port Balance (At Port)", "Port Balance (In Transit)"] },
+        "portBalancePort": { "type": "string", "maxLength": 80 },
+        "portArrivalDate": { "type": "string", "maxLength": 40 },
+        "vesselName": { "type": "string", "maxLength": 120 },
+        "trackingStage": {
+          "type": "string",
+          "enum": ["In Transit", "At Port", "Customs Clearing", "Ready for Pickup"]
+        },
+        "portShippingMethod": { "type": "string", "enum": ["Ro-Ro Vessel", "Container (20ft)"] },
+        "depositUsd": { "type": "number" },
+        "portBalanceUsd": { "type": "number" },
+        "fobUsd": { "type": "number" },
+        "discountPct": { "type": "number" },
+        "m3Volume": { "type": "number" },
+        "imageUrl": { "type": "string", "maxLength": 350000 },
+        "galleryImages": { "type": "array" },
+        "photoCount": { "type": "number" },
+        "inspectionAgency": { "type": "string", "enum": ["JEVIC", "JAAI", "QISJ"] },
+        "features": { "type": "array" },
+        "inspectorNote": { "type": "string", "maxLength": 2000 },
+        "availability": { "type": "string", "enum": ["Ready to Ship", "New Arrival", "Port Balance"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "stockNo",
+        "make",
+        "model",
+        "trim",
+        "year",
+        "month",
+        "bodyType",
+        "chassisCode",
+        "engineCc",
+        "fuel",
+        "transmission",
+        "drive",
+        "steering",
+        "mileageKm",
+        "color",
+        "seats",
+        "doors",
+        "auctionGrade",
+        "interiorGrade",
+        "exteriorGrade",
+        "yardPort",
+        "fobUsd",
+        "m3Volume",
+        "imageUrl",
+        "inspectionAgency",
+        "features",
+        "inspectorNote",
+        "availability",
+        "updatedAt"
+      ]
+    },
+    "VehiclePhoto": {
+      "title": "VehiclePhoto",
+      "description": "Individual gallery photo stored in a vehicle's photos subcollection to keep main vehicle docs compact.",
+      "type": "object",
+      "properties": {
+        "vehicleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "index": { "type": "number" },
+        "dataUrl": { "type": "string", "minLength": 1, "maxLength": 600000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vehicleId", "index", "dataUrl", "updatedAt"]
+    },
+    "PortalSettings": {
+      "title": "PortalSettings",
+      "description": "Global inventory initialization state indicating whether admin has customized stock so cleared demo stock never reappears.",
+      "type": "object",
+      "properties": {
+        "initialized": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["initialized", "updatedAt"]
+    },
+    "PortalQuery": {
+      "title": "PortalQuery",
+      "description": "Buyer proforma inquiry, auction order request, contact form, or WhatsApp lead.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referenceId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "type": { "type": "string", "enum": ["Vehicle Inquiry", "Proforma Cart", "Auction Request", "General Contact"] },
+        "status": { "type": "string", "enum": ["New", "Proforma Sent", "Completed"] },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "companyName": { "type": "string", "maxLength": 160 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phoneWhatsApp": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "destinationPort": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "shippingMethod": { "type": "string", "enum": ["Ro-Ro Vessel", "Container (20ft)"] },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "vehicleRefs": { "type": "array" },
+        "estimatedCifUsd": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 4000 },
+        "adminNote": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "createdAtTs": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "referenceId",
+        "type",
+        "status",
+        "buyerName",
+        "companyName",
+        "email",
+        "phoneWhatsApp",
+        "destinationPort",
+        "subject",
+        "vehicleRefs",
+        "notes",
+        "createdAt",
+        "createdAtTs"
+      ]
+    },
+    "BlogPost": {
+      "title": "BlogPost",
+      "description": "Export guide, shipping announcement, or auction tip article.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "excerpt": { "type": "string", "maxLength": 500 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 40000 },
+        "category": { "type": "string", "enum": ["Buying Guides", "Shipping & Ports", "Auction Tips", "Port Balance", "VIN & Inspection"] },
+        "author": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "coverImage": { "type": "string", "maxLength": 350000 },
+        "tags": { "type": "array" },
+        "status": { "type": "string", "enum": ["Published", "Draft"] },
+        "publishedAt": { "type": "string", "maxLength": 40 },
+        "readMinutes": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "slug",
+        "title",
+        "excerpt",
+        "content",
+        "category",
+        "author",
+        "coverImage",
+        "tags",
+        "status",
+        "publishedAt",
+        "readMinutes",
+        "updatedAt"
+      ]
+    },
+    "ChassisInspectionReport": {
+      "title": "ChassisInspectionReport",
+      "description": "Official JEVIC, JAAI, or QISJ chassis verification report.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportNo": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "chassisNo": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "make": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "year": { "type": "number" },
+        "month": { "type": "number" },
+        "engineCc": { "type": "number" },
+        "fuel": { "type": "string", "enum": ["Petrol", "Gasoline", "Diesel", "Hybrid", "Electric"] },
+        "transmission": { "type": "string", "enum": ["Automatic", "CVT", "Manual"] },
+        "drive": { "type": "string", "enum": ["4WD", "2WD", "AWD"] },
+        "color": { "type": "string", "maxLength": 60 },
+        "mileageKm": { "type": "number" },
+        "inspectionAgency": { "type": "string", "enum": ["JEVIC", "JAAI", "QISJ"] },
+        "inspectionYard": { "type": "string", "maxLength": 80 },
+        "inspectionDate": { "type": "string", "maxLength": 40 },
+        "auctionGrade": { "type": "string", "maxLength": 16 },
+        "exteriorGrade": { "type": "string", "maxLength": 16 },
+        "interiorGrade": { "type": "string", "maxLength": 16 },
+        "radiationLevel": { "type": "string", "maxLength": 60 },
+        "odometerStatus": { "type": "string", "enum": ["Verified Genuine", "Cluster Replaced (Disclosed)"] },
+        "accidentHistory": { "type": "string", "enum": ["No Structural Frame Damage", "Minor Bolt-On Panel Repaired (R)"] },
+        "floodStatus": { "type": "string", "maxLength": 120 },
+        "inspectorNote": { "type": "string", "maxLength": 2000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "reportNo",
+        "chassisNo",
+        "make",
+        "model",
+        "year",
+        "month",
+        "engineCc",
+        "fuel",
+        "transmission",
+        "drive",
+        "color",
+        "mileageKm",
+        "inspectionAgency",
+        "inspectionYard",
+        "inspectionDate",
+        "auctionGrade",
+        "exteriorGrade",
+        "interiorGrade",
+        "radiationLevel",
+        "odometerStatus",
+        "accidentHistory",
+        "floodStatus",
+        "inspectorNote",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized staff user UID granted portal write privileges without needing access to the owner's email.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["Super Admin", "Export Coordinator", "Blog Editor"] },
+        "portDesk": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "role", "createdAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Email-based staff invitation allowing an employee to sign in with their own verified Google account without sharing the owner's email.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["Super Admin", "Export Coordinator", "Blog Editor"] },
+        "portDesk": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "fullName", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/Vehicle" },
+      "description": "Public storefront inventory documents managed by authorized staff."
+    },
+    "/vehicles/{vehicleId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/VehiclePhoto" },
+      "description": "Subcollection storing individual gallery photos per vehicle."
+    },
+    "/portal_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PortalSettings" },
+      "description": "Inventory initialization status flag document (doc ID: inventory)."
+    },
+    "/queries/{queryId}": {
+      "schema": { "$ref": "#/entities/PortalQuery" },
+      "description": "Buyer inquiry submissions; public create allowed, read/update/delete restricted to admins."
+    },
+    "/blogPosts/{postId}": {
+      "schema": { "$ref": "#/entities/BlogPost" },
+      "description": "Published blog articles readable publicly; drafts and writes restricted to admins."
+    },
+    "/chassisReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ChassisInspectionReport" },
+      "description": "Official VIN & chassis inspection certificates readable publicly and managed by admins."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized admin UID registry managed by Super Admins."
+    },
+    "/staff_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Authorized employee Gmail registry managed by Super Admins for instant Google Sign-In access without sharing owner email."
+    }
+  }
+}
