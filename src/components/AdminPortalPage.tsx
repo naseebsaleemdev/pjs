@@ -389,6 +389,7 @@ export function AdminPortalPage({
   const [duplicateMatchVehicle, setDuplicateMatchVehicle] = useState<Vehicle | null>(null);
   const [isPurgingDuplicates, setIsPurgingDuplicates] = useState(false);
   const [selectedVehicleIds, setSelectedVehicleIds] = useState<string[]>([]);
+  const [brokenThumbIds, setBrokenThumbIds] = useState<Record<string, boolean>>({});
   const [confirmClearStock, setConfirmClearStock] = useState(false);
   const [confirmClearQueries, setConfirmClearQueries] = useState(false);
   const [confirmClearBlogs, setConfirmClearBlogs] = useState(false);
@@ -3914,7 +3915,7 @@ export function AdminPortalPage({
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="bg-[#F8F9FA] border-b border-slate-200 text-slate-600">
-                        <th className="py-3 px-4 w-8">
+                        <th className="py-3 pl-3 pr-2 w-8">
                           <input
                             type="checkbox"
                             aria-label="Select all visible vehicles"
@@ -3934,18 +3935,22 @@ export function AdminPortalPage({
                             className="rounded border-slate-300 cursor-pointer"
                           />
                         </th>
-                        <th className="py-3 px-4 font-semibold">Stock No.</th>
-                        <th className="py-3 px-4 font-semibold">Vehicle</th>
-                        <th className="py-3 px-4 font-semibold">Yard / Grade</th>
-                        <th className="py-3 px-4 font-semibold text-right">FOB (USD)</th>
-                        <th className="py-3 px-4 font-semibold">Status</th>
-                        <th className="py-3 px-4 font-semibold text-right">Actions</th>
+                        <th className="py-3 px-2.5 font-semibold whitespace-nowrap">Photo</th>
+                        <th className="py-3 px-3 font-semibold whitespace-nowrap">Stock No.</th>
+                        <th className="py-3 px-3 font-semibold">Vehicle</th>
+                        <th className="py-3 px-3 font-semibold whitespace-nowrap">Yard / Grade</th>
+                        <th className="py-3 px-3 font-semibold text-right whitespace-nowrap">FOB (USD)</th>
+                        <th className="py-3 px-3 font-semibold">Status</th>
+                        <th className="py-3 pl-3 pr-4 font-semibold text-right whitespace-nowrap">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
-                      {filteredInventory.map((v) => (
+                      {filteredInventory.map((v) => {
+                        const thumbSrc = v.imageUrl || v.galleryImages?.[0] || '';
+                        const showThumb = Boolean(thumbSrc) && !brokenThumbIds[v.id];
+                        return (
                         <tr key={v.id} className="hover:bg-slate-50">
-                          <td className="py-3 px-4">
+                          <td className="py-2.5 pl-3 pr-2">
                             <input
                               type="checkbox"
                               aria-label={`Select ${v.stockNo}`}
@@ -3962,10 +3967,37 @@ export function AdminPortalPage({
                               className="rounded border-slate-300 cursor-pointer"
                             />
                           </td>
-                          <td className="py-3 px-4 font-mono font-semibold text-slate-950 whitespace-nowrap">
+                          <td className="py-2 px-2.5 w-20 align-middle">
+                            <button
+                              type="button"
+                              onClick={() => onViewVehiclePage(v)}
+                              title={`Preview ${v.year} ${v.make} ${v.model}`}
+                              className="block w-16 h-11 rounded-md overflow-hidden border border-slate-200 bg-slate-100 hover:border-slate-400 transition-colors cursor-pointer shrink-0"
+                            >
+                              {showThumb ? (
+                                <img
+                                  src={thumbSrc}
+                                  alt={`${v.year} ${v.make} ${v.model}`}
+                                  loading="lazy"
+                                  onError={() =>
+                                    setBrokenThumbIds((prev) => ({
+                                      ...prev,
+                                      [v.id]: true,
+                                    }))
+                                  }
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <span className="w-full h-full flex items-center justify-center text-slate-400">
+                                  <Car className="w-4 h-4" aria-hidden="true" />
+                                </span>
+                              )}
+                            </button>
+                          </td>
+                          <td className="py-2.5 px-3 font-mono font-semibold text-slate-950 whitespace-nowrap">
                             {v.stockNo}
                           </td>
-                          <td className="py-3 px-4">
+                          <td className="py-2.5 px-3">
                             <span className="block font-semibold text-slate-900">
                               {v.year} {v.make} {v.model}
                             </span>
@@ -3973,7 +4005,7 @@ export function AdminPortalPage({
                               {v.chassisCode} · {v.mileageKm.toLocaleString()} km
                             </span>
                           </td>
-                          <td className="py-3 px-4 whitespace-nowrap text-slate-700">
+                          <td className="py-2.5 px-3 whitespace-nowrap text-slate-700">
                             <span className="block">
                               {v.yardPort} · Grade {v.auctionGrade}
                             </span>
@@ -3992,10 +4024,10 @@ export function AdminPortalPage({
                               </span>
                             )}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono font-bold text-slate-950 tabular-nums whitespace-nowrap">
+                          <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-950 tabular-nums whitespace-nowrap">
                             ${v.fobUsd.toLocaleString()}
                           </td>
-                          <td className="py-3 px-4 whitespace-nowrap">
+                          <td className="py-2.5 px-3 whitespace-nowrap">
                             <button
                               type="button"
                               onClick={async () => {
@@ -4029,7 +4061,7 @@ export function AdminPortalPage({
                               {v.availability}
                             </button>
                           </td>
-                          <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
+                          <td className="py-2.5 pl-3 pr-4 text-right whitespace-nowrap space-x-1.5">
                             <button
                               type="button"
                               onClick={() => startEditVehicle(v)}
@@ -4069,7 +4101,8 @@ export function AdminPortalPage({
                             </button>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
