@@ -2182,6 +2182,7 @@ export function AdminPortalPage({
                     className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg"
                   >
                     <option value="SUV">SUV</option>
+                    <option value="SUV/Crossover">SUV/Crossover</option>
                     <option value="Sedan">Sedan</option>
                     <option value="Hatchback">Hatchback</option>
                     <option value="Van / Mini Van">Van / Mini Van</option>
@@ -2297,6 +2298,8 @@ export function AdminPortalPage({
                     <option value="4WD">4WD</option>
                     <option value="AWD">AWD</option>
                     <option value="2WD">2WD</option>
+                    <option value="RWD">RWD</option>
+                    <option value="FWD">FWD</option>
                   </select>
                 </div>
 

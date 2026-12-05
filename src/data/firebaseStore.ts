@@ -200,7 +200,7 @@ function sanitizeVehicleId(rawId: string): string {
 
 const ALLOWED_FUELS = new Set(['Petrol', 'Gasoline', 'Diesel', 'Hybrid', 'Electric']);
 const ALLOWED_TRANSMISSIONS = new Set(['Automatic', 'CVT', 'Manual']);
-const ALLOWED_DRIVES = new Set(['4WD', '2WD', 'AWD']);
+const ALLOWED_DRIVES = new Set(['4WD', '2WD', 'AWD', 'RWD', 'FWD']);
 const ALLOWED_STEERING = new Set(['RHD', 'LHD']);
 const ALLOWED_YARDS = new Set(['Yokohama', 'Nagoya', 'Kobe', 'Hakata', 'Osaka']);
 const ALLOWED_AGENCIES = new Set(['JEVIC', 'JAAI', 'QISJ']);

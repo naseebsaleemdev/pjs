@@ -1,5 +1,6 @@
 import { RotateCcw, Search } from 'lucide-react';
 import { BodyType, SteeringSide, Vehicle } from '../types/vehicle';
+import { matchesBodyTypeFilter } from './PortalSidebar';
 
 interface PortalSearchHeroProps {
   vehicles: Vehicle[];
@@ -28,11 +29,25 @@ interface PortalSearchHeroProps {
 const POPULAR_MAKES = ['Toyota', 'Honda', 'Nissan', 'Mazda', 'Mitsubishi', 'Isuzu'];
 const QUICK_BODIES: BodyType[] = [
   'SUV',
+  'SUV/Crossover',
   'Sedan',
   'Hatchback',
+  'Coupe',
+  'Van / Mini Van',
+];
+const SEARCH_BODY_OPTIONS: BodyType[] = [
+  'SUV',
+  'SUV/Crossover',
+  'Sedan',
+  'Hatchback',
+  'Coupe',
+  'Wagon',
+  'Convertible',
   'Van / Mini Van',
   'Pickup',
   'Truck',
+  'Bus',
+  'Mini Bus',
 ];
 
 export function PortalSearchHero({
@@ -122,7 +137,7 @@ export function PortalSearchHero({
               className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#B91C1C]"
             >
               <option value="All">All Body Types</option>
-              {QUICK_BODIES.map((b) => (
+              {SEARCH_BODY_OPTIONS.map((b) => (
                 <option key={b} value={b}>
                   {b}
                 </option>
@@ -292,7 +307,7 @@ export function PortalSearchHero({
           </h3>
           <div className="grid grid-cols-3 gap-2">
             {QUICK_BODIES.map((body) => {
-              const count = vehicles.filter((v) => v.bodyType === body).length;
+              const count = vehicles.filter((v) => matchesBodyTypeFilter(v.bodyType, body)).length;
               const active = selectedBodyType === body;
               return (
                 <button

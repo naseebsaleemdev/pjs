@@ -78,6 +78,7 @@ interface UsedCarsPageProps {
 const BODY_OPTIONS: BodyType[] = [
   'All',
   'SUV',
+  'SUV/Crossover',
   'Truck',
   'Pick up',
   'Van',

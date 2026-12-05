@@ -22,6 +22,56 @@
   }
 }
 
+@keyframes wa-nudge-ring {
+  0%,
+  74% {
+    transform: scale(1);
+    opacity: 0;
+  }
+  80% {
+    transform: scale(1.02);
+    opacity: 0.42;
+  }
+  96%,
+  100% {
+    transform: scale(1.24);
+    opacity: 0;
+  }
+}
+
+@keyframes wa-nudge-lift {
+  0%,
+  74%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  82% {
+    transform: translateY(-2px) scale(1.025);
+  }
+  90% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+.wa-periodic-ring {
+  animation: wa-nudge-ring 7s ease-out infinite;
+}
+
+.wa-periodic-lift {
+  animation: wa-nudge-lift 7s ease-in-out infinite;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

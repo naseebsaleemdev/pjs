@@ -210,6 +210,7 @@ const BEFORWARD_MAKES = [
 
 const BODY_TYPES: { id: BodyType; label: string; kind: 'car' | 'truck' | 'bus' | 'gear' }[] = [
   { id: 'SUV', label: 'SUV', kind: 'car' },
+  { id: 'SUV/Crossover', label: 'SUV/Crossover', kind: 'car' },
   { id: 'Truck', label: 'Truck', kind: 'truck' },
   { id: 'Pick up', label: 'Pick up', kind: 'truck' },
   { id: 'Van', label: 'Van', kind: 'bus' },

@@ -48,6 +48,9 @@ export function FloatingWhatsApp({
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [qrExpanded, setQrExpanded] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [isTriggerHovered, setIsTriggerHovered] = useState(false);
+  const [showPeriodicTooltip, setShowPeriodicTooltip] = useState(false);
+  const [tooltipDismissed, setTooltipDismissed] = useState(false);
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const focusTimerRef = useRef<number | null>(null);
@@ -59,6 +62,33 @@ export function FloatingWhatsApp({
     offsetTop: 0,
     keyboardOpen: false,
   }));
+
+  // Periodically surface a subtle non-intrusive tooltip prompt when the chat panel is closed
+  useEffect(() => {
+    if (isOpen || tooltipDismissed || typeof window === 'undefined') {
+      setShowPeriodicTooltip(false);
+      return;
+    }
+
+    let hideTimer: number | null = null;
+    const triggerPeek = () => {
+      setShowPeriodicTooltip(true);
+      hideTimer = window.setTimeout(() => {
+        setShowPeriodicTooltip(false);
+      }, 4200);
+    };
+
+    const initialTimer = window.setTimeout(triggerPeek, 3500);
+    const intervalTimer = window.setInterval(triggerPeek, 24000);
+
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalTimer);
+      if (hideTimer !== null) {
+        window.clearTimeout(hideTimer);
+      }
+    };
+  }, [isOpen, tooltipDismissed]);
 
   // Keep vehicle selector synced when navigating to/from single vehicle pages
   useEffect(() => {
@@ -572,20 +602,76 @@ export function FloatingWhatsApp({
           </div>
         )}
 
-        {/* Floating WhatsApp Trigger Button */}
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={() => setIsOpen((prev) => !prev)}
-            aria-expanded={isOpen}
-            aria-label="Message Pjs Venture sales team on WhatsApp"
-            className="inline-flex items-center gap-2 px-4 py-3 rounded-full bg-[#15803D] hover:bg-[#166534] text-white shadow-lg border border-emerald-700 transition-transform duration-150 hover:-translate-y-0.5 active:scale-95 cursor-pointer whitespace-nowrap"
-          >
-            <MessageCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
-            <span className="text-xs font-semibold hidden sm:inline">
-              WhatsApp Sales
-            </span>
-          </button>
+        {/* Floating WhatsApp Trigger Button + Subtle Periodic Tooltip */}
+        <div
+          className="relative flex flex-col items-end"
+          onMouseEnter={() => setIsTriggerHovered(true)}
+          onMouseLeave={() => setIsTriggerHovered(false)}
+        >
+          {!isOpen && (isTriggerHovered || showPeriodicTooltip) && (
+            <div
+              role="tooltip"
+              className="mb-2.5 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0F172A] text-white text-xs font-medium shadow-lg border border-slate-700 max-w-[260px] transition-all duration-200 animate-[fadeIn_180ms_ease-out]"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPeriodicTooltip(false);
+                  setIsOpen(true);
+                }}
+                className="text-left truncate cursor-pointer hover:text-emerald-300 transition-colors"
+              >
+                {activeVehicle
+                  ? `Ask about ${activeVehicle.make} ${activeVehicle.model}`
+                  : 'Quick CIF & Stock Quote'}
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss WhatsApp prompt"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setTooltipDismissed(true);
+                  setShowPeriodicTooltip(false);
+                  setIsTriggerHovered(false);
+                }}
+                className="text-slate-400 hover:text-white shrink-0 cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+              <span
+                aria-hidden="true"
+                className="absolute -bottom-1 right-6 w-2 h-2 bg-[#0F172A] border-r border-b border-slate-700 rotate-45"
+              />
+            </div>
+          )}
+
+          <div className="relative inline-flex">
+            {!isOpen && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-full bg-[#15803D] wa-periodic-ring"
+              />
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowPeriodicTooltip(false);
+                setIsOpen((prev) => !prev);
+              }}
+              onFocus={() => setIsTriggerHovered(true)}
+              onBlur={() => setIsTriggerHovered(false)}
+              aria-expanded={isOpen}
+              aria-label="Message Pjs Venture sales team on WhatsApp"
+              className={`relative inline-flex items-center gap-2 px-4 py-3 rounded-full bg-[#15803D] hover:bg-[#166534] text-white shadow-lg border border-emerald-700 transition-transform duration-150 hover:-translate-y-0.5 active:scale-95 cursor-pointer whitespace-nowrap ${
+                !isOpen && !isTriggerHovered ? 'wa-periodic-lift' : ''
+              }`}
+            >
+              <MessageCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
+              <span className="text-xs font-semibold hidden sm:inline">
+                WhatsApp Sales
+              </span>
+            </button>
+          </div>
         </div>
       </div>
     </>

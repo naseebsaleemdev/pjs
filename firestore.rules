@@ -135,7 +135,7 @@ service cloud.firestore {
       data.engineCc is number && data.engineCc >= 0 && data.engineCc <= 25000 &&
       data.fuel in ['Petrol', 'Gasoline', 'Diesel', 'Hybrid', 'Electric'] &&
       data.transmission in ['Automatic', 'CVT', 'Manual'] &&
-      data.drive in ['4WD', '2WD', 'AWD'] &&
+      data.drive in ['4WD', '2WD', 'AWD', 'RWD', 'FWD'] &&
       data.steering in ['RHD', 'LHD'] &&
       data.mileageKm is number && data.mileageKm >= 0 && data.mileageKm <= 2000000 &&
       data.color is string && data.color.size() <= 60 &&
@@ -274,7 +274,7 @@ service cloud.firestore {
       data.engineCc is number && data.engineCc >= 0 &&
       data.fuel in ['Petrol', 'Gasoline', 'Diesel', 'Hybrid', 'Electric'] &&
       data.transmission in ['Automatic', 'CVT', 'Manual'] &&
-      data.drive in ['4WD', '2WD', 'AWD'] &&
+      data.drive in ['4WD', '2WD', 'AWD', 'RWD', 'FWD'] &&
       data.color is string && data.color.size() <= 60 &&
       data.mileageKm is number && data.mileageKm >= 0 &&
       data.inspectionAgency in ['JEVIC', 'JAAI', 'QISJ'] &&

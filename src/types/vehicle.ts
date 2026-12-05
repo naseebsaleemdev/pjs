@@ -1,6 +1,7 @@
 export type BodyType =
   | 'All'
   | 'SUV'
+  | 'SUV/Crossover'
   | 'Truck'
   | 'Pick up'
   | 'Pickup'
@@ -117,7 +118,7 @@ export interface ChassisInspectionReport {
   engineCc: number;
   fuel: 'Petrol' | 'Gasoline' | 'Diesel' | 'Hybrid' | 'Electric';
   transmission: 'Automatic' | 'CVT' | 'Manual';
-  drive: '4WD' | '2WD' | 'AWD';
+  drive: '4WD' | '2WD' | 'AWD' | 'RWD' | 'FWD';
   color: string;
   mileageKm: number;
   inspectionAgency: 'JEVIC' | 'JAAI' | 'QISJ';
@@ -198,7 +199,7 @@ export interface Vehicle {
   engineCc: number;
   fuel: 'Petrol' | 'Gasoline' | 'Diesel' | 'Hybrid' | 'Electric';
   transmission: 'Automatic' | 'CVT' | 'Manual';
-  drive: '4WD' | '2WD' | 'AWD';
+  drive: '4WD' | '2WD' | 'AWD' | 'RWD' | 'FWD';
   steering: SteeringSide;
   mileageKm: number;
   color: string;

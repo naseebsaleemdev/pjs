@@ -453,6 +453,8 @@ export function ChassisReportPage({
                   <option value="2WD">2WD</option>
                   <option value="4WD">4WD</option>
                   <option value="AWD">AWD</option>
+                  <option value="RWD">RWD</option>
+                  <option value="FWD">FWD</option>
                 </select>
               </div>
             </div>
