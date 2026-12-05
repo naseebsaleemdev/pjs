@@ -26,6 +26,52 @@ interface FloatingWhatsAppProps {
 
 const WHATSAPP_NUMBER = '81450000000';
 
+interface QuickReplyTemplate {
+  id: 'availability' | 'shipping' | 'docs' | 'inspection';
+  label: string;
+  buildText: (vehicle: Vehicle | null, port: DestinationPort) => string;
+}
+
+const QUICK_REPLY_TEMPLATES: QuickReplyTemplate[] = [
+  {
+    id: 'availability',
+    label: 'Availability',
+    buildText: (vehicle) =>
+      vehicle
+        ? `Hi Pjs Venture team, is the ${vehicle.year} ${vehicle.make} ${vehicle.model} (${vehicle.stockNo}) still available for reservation? Please confirm its current yard/port status.`
+        : 'Hi Pjs Venture team, please share your currently available Japan Yard and Port Balance vehicles ready for reservation.',
+  },
+  {
+    id: 'shipping',
+    label: 'Shipping Cost',
+    buildText: (vehicle, port) => {
+      const dest =
+        vehicle?.availability === 'Port Balance' && vehicle.portBalancePort
+          ? vehicle.portBalancePort
+          : `${port.portName}, ${port.country}`;
+      return vehicle
+        ? `Please quote the total CIF price for ${vehicle.year} ${vehicle.make} ${vehicle.model} (${vehicle.stockNo}) to ${dest}, including freight, marine insurance, and earliest vessel schedule.`
+        : `Please share your current Ro-Ro and 20ft container shipping rates and vessel schedule to ${dest}.`;
+    },
+  },
+  {
+    id: 'docs',
+    label: 'Docs Needed',
+    buildText: (vehicle, port) =>
+      vehicle
+        ? `What export & customs documents (Export Certificate, B/L, ${vehicle.inspectionAgency} inspection, Proforma Invoice) are included for importing ${vehicle.stockNo} into ${port.country}?`
+        : `What export & customs clearance documents (Export Certificate, Bill of Lading, JEVIC/JAAI inspection, Proforma Invoice) will I receive for importing to ${port.country}?`,
+  },
+  {
+    id: 'inspection',
+    label: 'Auction Sheet',
+    buildText: (vehicle) =>
+      vehicle
+        ? `Could you share the original auction sheet, chassis check details, and extra yard photos for ${vehicle.stockNo}?`
+        : 'How do you verify auction grades, genuine mileage, and JEVIC/JAAI inspection reports before shipment?',
+  },
+];
+
 export function FloatingWhatsApp({
   vehicles,
   activeVehicle,
@@ -44,6 +90,9 @@ export function FloatingWhatsApp({
   const [message, setMessage] = useState(
     'Hi Pjs Venture Sales Team, please share availability and latest CIF / Port Balance details.'
   );
+  const [activeQuickReplyId, setActiveQuickReplyId] = useState<
+    QuickReplyTemplate['id'] | null
+  >(null);
   const [sentRef, setSentRef] = useState<string | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [qrExpanded, setQrExpanded] = useState(false);
@@ -53,6 +102,7 @@ export function FloatingWhatsApp({
   const [tooltipDismissed, setTooltipDismissed] = useState(false);
 
   const dialogRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const focusTimerRef = useRef<number | null>(null);
   const exitTimerRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -94,6 +144,19 @@ export function FloatingWhatsApp({
   useEffect(() => {
     setSelectedStockNo(activeVehicle?.stockNo || '');
   }, [activeVehicle?.id, activeVehicle?.stockNo]);
+
+  const chosenVehicle =
+    vehicles.find((v) => v.stockNo === selectedStockNo) || activeVehicle || null;
+
+  // Refresh template text if a Quick Reply is active and the customer switches vehicle or port
+  useEffect(() => {
+    if (!activeQuickReplyId) return;
+    const tpl = QUICK_REPLY_TEMPLATES.find((t) => t.id === activeQuickReplyId);
+    if (tpl) {
+      const nextText = tpl.buildText(chosenVehicle, selectedPort);
+      setMessage((prev) => (prev === nextText ? prev : nextText));
+    }
+  }, [activeQuickReplyId, chosenVehicle, selectedPort]);
 
   // Coordinate mount + two-frame entrance and smooth exit transitions
   useEffect(() => {
@@ -207,8 +270,6 @@ export function FloatingWhatsApp({
     }, 180);
   };
 
-  const chosenVehicle =
-    vehicles.find((v) => v.stockNo === selectedStockNo) || activeVehicle || null;
 
   const vehicleDirectUrl =
     typeof window !== 'undefined' && chosenVehicle
@@ -275,6 +336,12 @@ export function FloatingWhatsApp({
     } catch {
       setCopiedLink(false);
     }
+  };
+
+  const handleSelectQuickReply = (tpl: QuickReplyTemplate) => {
+    setActiveQuickReplyId(tpl.id);
+    setMessage(tpl.buildText(chosenVehicle, selectedPort));
+    textareaRef.current?.focus({ preventScroll: true });
   };
 
   const handleSubmit = (e: FormEvent) => {
@@ -562,6 +629,41 @@ export function FloatingWhatsApp({
                     </div>
                   </div>
 
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-600">
+                        Quick Replies
+                      </span>
+                      <span className="text-[10px] text-slate-400">
+                        Tap to auto-fill message
+                      </span>
+                    </div>
+                    <div
+                      role="group"
+                      aria-label="Quick reply templates"
+                      className="flex flex-wrap gap-1.5"
+                    >
+                      {QUICK_REPLY_TEMPLATES.map((tpl) => {
+                        const isSelected = activeQuickReplyId === tpl.id;
+                        return (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            onClick={() => handleSelectQuickReply(tpl)}
+                            aria-pressed={isSelected}
+                            className={`px-2.5 py-1 text-[11px] font-medium rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
+                              isSelected
+                                ? 'bg-emerald-50 border-[#15803D] text-[#15803D] font-semibold'
+                                : 'bg-[#F8F9FA] border-slate-300 text-slate-700 hover:border-[#15803D] hover:bg-emerald-50/60 hover:text-slate-900'
+                            }`}
+                          >
+                            {tpl.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div>
                     <label
                       htmlFor="wa-msg"
@@ -570,10 +672,16 @@ export function FloatingWhatsApp({
                       Message
                     </label>
                     <textarea
+                      ref={textareaRef}
                       id="wa-msg"
-                      rows={2}
+                      rows={3}
                       value={message}
-                      onChange={(e) => setMessage(e.target.value)}
+                      onChange={(e) => {
+                        setMessage(e.target.value);
+                        if (activeQuickReplyId !== null) {
+                          setActiveQuickReplyId(null);
+                        }
+                      }}
                       className="w-full px-2.5 py-2 sm:py-1.5 text-base sm:text-xs bg-[#F8F9FA] border border-slate-300 rounded-lg"
                     />
                   </div>

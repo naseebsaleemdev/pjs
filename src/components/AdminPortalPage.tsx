@@ -1881,7 +1881,7 @@ export function AdminPortalPage({
             <p className="text-amber-900 leading-relaxed">
               Your browser currently holds <strong>{vehicles.length}</strong> vehicle(s). Click{' '}
               <strong>Publish Current Stock to Cloud</strong> once so all non-logged-in visitors on{' '}
-              <span className="font-mono">new-pjsventure.vercel.app</span> immediately see your exact inventory and deleted demo stock stays removed globally.
+              your live storefront immediately see your exact inventory and deleted demo stock stays removed globally.
             </p>
             {cloudSyncError && (
               <p className="font-semibold text-[#B91C1C] pt-1">{cloudSyncError}</p>
