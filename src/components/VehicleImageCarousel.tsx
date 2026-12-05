@@ -54,13 +54,21 @@ export function VehicleImageCarousel({
   );
   const hasMultiple = totalCount > 1;
   const safeIndex = activeIndex < photos.length ? activeIndex : 0;
-  const rawActiveUrl = photos[safeIndex] || vehicle.imageUrl;
+  const candidateUrl =
+    !fetchedPhotos && safeIndex === 0 && vehicle.imageUrl
+      ? vehicle.imageUrl
+      : photos[safeIndex] || vehicle.imageUrl;
+  const rawActiveUrl = candidateUrl;
   const activeUrl = useNormalizedVehicleImage(rawActiveUrl);
+
+  const hasLowResInlinePhotos = inlinePhotos.some(
+    (url) => url.startsWith('data:image/') && url.length < 48000
+  );
 
   const ensureSubcollectionLoaded = async (targetIdx: number) => {
     if (
       fetchedOnceRef.current ||
-      photos.length >= totalCount ||
+      (photos.length >= totalCount && !hasLowResInlinePhotos) ||
       !vehicle.id
     ) {
       setActiveIndex(targetIdx % Math.max(1, photos.length));
@@ -86,7 +94,7 @@ export function VehicleImageCarousel({
     if (!hasMultiple) return;
     const denominator = fetchedPhotos?.length || Math.max(photos.length, totalCount);
     const nextIdx = (safeIndex + delta + denominator) % denominator;
-    if (!fetchedPhotos && photos.length < totalCount) {
+    if (!fetchedPhotos && (photos.length < totalCount || hasLowResInlinePhotos)) {
       void ensureSubcollectionLoaded(nextIdx);
     } else {
       setActiveIndex((safeIndex + delta + photos.length) % photos.length);
@@ -95,7 +103,7 @@ export function VehicleImageCarousel({
 
   const handleDotClick = (idx: number, e: MouseEvent) => {
     e.stopPropagation();
-    if (!fetchedPhotos && photos.length < totalCount && idx >= photos.length) {
+    if (!fetchedPhotos && (photos.length < totalCount || hasLowResInlinePhotos || idx >= photos.length)) {
       void ensureSubcollectionLoaded(idx);
     } else if (idx < photos.length) {
       setActiveIndex(idx);

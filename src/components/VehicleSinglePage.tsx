@@ -168,7 +168,10 @@ export function VehicleSinglePage({
     };
   }, [activeOptionInfo]);
 
-  const rawActivePhotoUrl = gallery[activePhotoIndex] || vehicle.imageUrl;
+  const rawActivePhotoUrl =
+    !cloudGallery && activePhotoIndex === 0 && vehicle.imageUrl
+      ? vehicle.imageUrl
+      : gallery[activePhotoIndex] || vehicle.imageUrl;
   const activePhotoUrl = useNormalizedVehicleImage(rawActivePhotoUrl);
 
   const cif = calculateVehicleCif(

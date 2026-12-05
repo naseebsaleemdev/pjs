@@ -40,6 +40,7 @@ import {
   Vehicle,
   VehicleAuctionSheet,
 } from '../types/vehicle';
+import { drawImageHighQuality } from '../utils/vehicleImageTools';
 
 export interface CloudAdminRecord {
   uid: string;
@@ -153,7 +154,7 @@ async function fitImageDataUrl(
     }
 
     let dim = maxDimension;
-    let quality = 0.78;
+    let quality = 0.9;
     let result = rawUrl;
 
     for (let attempt = 0; attempt < 10; attempt++) {
@@ -168,14 +169,14 @@ async function fitImageDataUrl(
       if (!ctx) break;
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, targetW, targetH);
-      ctx.drawImage(img, 0, 0, targetW, targetH);
+      drawImageHighQuality(ctx, img, 0, 0, w, h, targetW, targetH);
 
       result = canvas.toDataURL('image/jpeg', quality);
       if (result.length <= maxChars) {
         return result;
       }
-      dim = Math.max(120, Math.round(dim * 0.76));
-      quality = Math.max(0.32, quality - 0.08);
+      dim = Math.max(240, Math.round(dim * 0.84));
+      quality = Math.max(0.48, quality - 0.06);
     }
 
     if (result.length > maxChars) {
@@ -582,23 +583,23 @@ export async function saveVehicleToFirestore(vehicle: Vehicle): Promise<void> {
 
     const compressedCover = await fitImageDataUrl(
       rawGallery[0] || vehicle.imageUrl,
-      860,
-      180000
+      1280,
+      340000
     );
 
     const compressedPhotos: string[] = [];
     for (let i = 0; i < rawGallery.length; i += 4) {
       const batch = await Promise.all(
-        rawGallery.slice(i, i + 4).map((img) => fitImageDataUrl(img, 1200, 420000))
+        rawGallery.slice(i, i + 4).map((img) => fitImageDataUrl(img, 1600, 580000))
       );
       compressedPhotos.push(...batch);
     }
 
     const carouselCandidates: string[] = [];
-    const inlineSlice = rawGallery.slice(0, 12);
+    const inlineSlice = rawGallery.slice(0, 5);
     for (let i = 0; i < inlineSlice.length; i += 4) {
       const batch = await Promise.all(
-        inlineSlice.slice(i, i + 4).map((img) => fitImageDataUrl(img, 520, 36000))
+        inlineSlice.slice(i, i + 4).map((img) => fitImageDataUrl(img, 800, 92000))
       );
       carouselCandidates.push(...batch);
     }

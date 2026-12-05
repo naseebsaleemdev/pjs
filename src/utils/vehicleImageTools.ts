@@ -209,12 +209,69 @@ export function computeTight4By3Crop(img: HTMLImageElement): {
 }
 
 /**
+ * Progressive high-quality canvas resampling to prevent aliasing / pixelation
+ * when downscaling large camera or smartphone photos by more than 2x.
+ */
+export function drawImageHighQuality(
+  targetCtx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  sx: number,
+  sy: number,
+  sw: number,
+  sh: number,
+  outW: number,
+  outH: number
+) {
+  targetCtx.imageSmoothingEnabled = true;
+  targetCtx.imageSmoothingQuality = 'high';
+
+  // If downscaling by <= 2x in both axes, a single high-quality pass is sharp
+  if (sw <= outW * 2 && sh <= outH * 2) {
+    targetCtx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+    return;
+  }
+
+  let curW = Math.max(outW, Math.round(sw / 2));
+  let curH = Math.max(outH, Math.round(sh / 2));
+  let curCanvas = document.createElement('canvas');
+  curCanvas.width = curW;
+  curCanvas.height = curH;
+  let curCtx = curCanvas.getContext('2d');
+  if (!curCtx) {
+    targetCtx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+    return;
+  }
+  curCtx.imageSmoothingEnabled = true;
+  curCtx.imageSmoothingQuality = 'high';
+  curCtx.drawImage(img, sx, sy, sw, sh, 0, 0, curW, curH);
+
+  while (curW * 0.5 > outW && curH * 0.5 > outH) {
+    const nextW = Math.max(outW, Math.round(curW / 2));
+    const nextH = Math.max(outH, Math.round(curH / 2));
+    const nextCanvas = document.createElement('canvas');
+    nextCanvas.width = nextW;
+    nextCanvas.height = nextH;
+    const nextCtx = nextCanvas.getContext('2d');
+    if (!nextCtx) break;
+    nextCtx.imageSmoothingEnabled = true;
+    nextCtx.imageSmoothingQuality = 'high';
+    nextCtx.drawImage(curCanvas, 0, 0, curW, curH, 0, 0, nextW, nextH);
+    curCanvas = nextCanvas;
+    curCtx = nextCtx;
+    curW = nextW;
+    curH = nextH;
+  }
+
+  targetCtx.drawImage(curCanvas, 0, 0, curW, curH, 0, 0, outW, outH);
+}
+
+/**
  * Renders a trimmed, uniform 4:3 data URL from any image source if CORS permits.
  */
 export async function normalizeVehicleImageUrl(
   src: string,
-  maxWidth = 960,
-  quality = 0.86
+  maxWidth = 1600,
+  quality = 0.92
 ): Promise<string> {
   if (!src || typeof window === 'undefined' || typeof document === 'undefined') {
     return src;
@@ -250,8 +307,8 @@ export async function normalizeVehicleImageUrl(
       const { sx, sy, sw, sh, trimmed } = computeTight4By3Crop(img);
       const ratioDiff = Math.abs(origW / origH - 4 / 3);
 
-      // If already clean 4:3 with no white/black border padding, keep original URL
-      if (!trimmed && ratioDiff <= 0.03 && origW <= maxWidth * 1.4) {
+      // Keep clean uploaded/already-4:3 photos untouched so we never double-compress
+      if (!trimmed && ratioDiff <= 0.03 && origW <= maxWidth * 1.2) {
         rememberNormalized(src, src);
         return src;
       }
@@ -265,7 +322,7 @@ export async function normalizeVehicleImageUrl(
       const ctx = canvas.getContext('2d');
       if (!ctx) return src;
 
-      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+      drawImageHighQuality(ctx, img, sx, sy, sw, sh, outW, outH);
       const output = canvas.toDataURL('image/jpeg', quality);
       if (output.startsWith('data:image/jpeg')) {
         rememberNormalized(src, output);
