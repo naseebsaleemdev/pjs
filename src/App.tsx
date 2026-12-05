@@ -152,7 +152,8 @@ function parseLocationRoute(vehicles: Vehicle[]): PageRoute {
   const rawPath = window.location.pathname;
   const hash = window.location.hash.replace(/^#/, '');
   const rawTarget = rawPath && rawPath !== '/' ? rawPath : hash;
-  const target = rawTarget.length > 1 ? rawTarget.replace(/\/+$/, '') : rawTarget;
+  const trimmed = rawTarget.length > 1 ? rawTarget.replace(/\/+$/, '') : rawTarget;
+  const target = trimmed && !trimmed.startsWith('/') ? `/${trimmed}` : trimmed;
 
   if (target === '/used-cars') return { name: 'used-cars' };
   if (target === '/port-deals') return { name: 'port-deals' };
@@ -382,34 +383,43 @@ export default function App() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
-      if (user) {
-        const profile = await getAuthorizedAdminProfile(user);
-        const adminOk = profile !== null;
-        setIsFirebaseAdmin(adminOk);
-        isFirebaseAdminRef.current = adminOk;
-        setIsSuperAdmin(profile?.role === 'Super Admin');
-        setIsPrimaryOwner(isPrimaryOwnerUser(user));
-        if (profile) {
-          setStaffUser({
-            id: profile.uid,
-            fullName: profile.fullName,
-            email: profile.username || profile.email,
-            role: profile.role,
-            portDesk: profile.portDesk || 'Yokohama Export Desk',
-            active: true,
-            createdAt: new Date().toISOString().slice(0, 10),
-          });
+      try {
+        if (user) {
+          const profile = await getAuthorizedAdminProfile(user);
+          const adminOk = profile !== null;
+          setIsFirebaseAdmin(adminOk);
+          isFirebaseAdminRef.current = adminOk;
+          setIsSuperAdmin(profile?.role === 'Super Admin');
+          setIsPrimaryOwner(isPrimaryOwnerUser(user));
+          if (profile) {
+            setStaffUser({
+              id: profile.uid,
+              fullName: profile.fullName,
+              email: profile.username || profile.email,
+              role: profile.role,
+              portDesk: profile.portDesk || 'Yokohama Export Desk',
+              active: true,
+              createdAt: new Date().toISOString().slice(0, 10),
+            });
+          } else {
+            setStaffUser(null);
+          }
         } else {
+          setIsFirebaseAdmin(false);
+          setIsSuperAdmin(false);
+          setIsPrimaryOwner(false);
+          isFirebaseAdminRef.current = false;
           setStaffUser(null);
         }
-      } else {
+      } catch {
         setIsFirebaseAdmin(false);
         setIsSuperAdmin(false);
         setIsPrimaryOwner(false);
         isFirebaseAdminRef.current = false;
         setStaffUser(null);
+      } finally {
+        setFirebaseAuthReady(true);
       }
-      setFirebaseAuthReady(true);
     });
     return () => unsub();
   }, []);
