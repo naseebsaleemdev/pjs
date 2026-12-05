@@ -271,6 +271,7 @@ export default function App() {
   const [cloudInitialized, setCloudInitialized] = useState<boolean>(false);
   const [cloudDuplicateIds, setCloudDuplicateIds] = useState<string[]>([]);
   const cloudInitializedRef = useRef<boolean>(false);
+  const hasAutoSyncedRef = useRef<boolean>(false);
   const hadCloudBlogsRef = useRef<boolean>(false);
 
   useEffect(() => {
@@ -459,6 +460,28 @@ export default function App() {
     );
     return () => unsub();
   }, []);
+
+  // Automatically publish uninitialized inventory to database once an authorized admin signs in
+  useEffect(() => {
+    if (
+      !isFirebaseAdmin ||
+      !cloudLoaded ||
+      cloudInitialized ||
+      hasAutoSyncedRef.current ||
+      vehiclesRef.current.length === 0
+    ) {
+      return;
+    }
+    hasAutoSyncedRef.current = true;
+    void syncLocalInventoryToCloud(vehiclesRef.current)
+      .then(() => {
+        cloudInitializedRef.current = true;
+        setCloudInitialized(true);
+      })
+      .catch(() => {
+        hasAutoSyncedRef.current = false;
+      });
+  }, [isFirebaseAdmin, cloudLoaded, cloudInitialized]);
 
   // Real-time Firestore subscription for Blog Posts
   useEffect(() => {
@@ -938,28 +961,6 @@ export default function App() {
     const savedToDevice = lsOk || idbOk;
 
     return { savedToServer, savedToDevice, error };
-  };
-
-  const handleSyncLocalToCloud = async (): Promise<PersistResult> => {
-    if (!isFirebaseAdminRef.current) {
-      return {
-        savedToServer: false,
-        savedToDevice: true,
-        error: 'Sign in with an authorized Owner or Employee account first.',
-      };
-    }
-    try {
-      await syncLocalInventoryToCloud(vehiclesRef.current);
-      cloudInitializedRef.current = true;
-      setCloudInitialized(true);
-      return { savedToServer: true, savedToDevice: true };
-    } catch (err) {
-      return {
-        savedToServer: false,
-        savedToDevice: true,
-        error: formatCloudErrorMessage(err, 'Cloud synchronization failed.'),
-      };
-    }
   };
 
   const handlePurgeDuplicateCloudDocs = async (): Promise<{
@@ -1829,10 +1830,8 @@ export default function App() {
             isFirebaseAdmin={isFirebaseAdmin}
             isSuperAdmin={isSuperAdmin}
             isPrimaryOwner={isPrimaryOwner}
-            cloudInitialized={cloudInitialized}
             cloudDuplicateCount={cloudDuplicateIds.length}
             currentUser={staffUser}
-            onSyncLocalToCloud={handleSyncLocalToCloud}
             onPurgeDuplicateCloudDocs={handlePurgeDuplicateCloudDocs}
             onAddVehicle={handleAddVehicle}
             onUpdateVehicle={handleUpdateVehicle}

@@ -8,10 +8,12 @@ export interface CloudinaryConfig {
 }
 
 export function getEnvCloudinaryConfig(): CloudinaryConfig | null {
-  const cloudName = String(import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || '').trim();
+  const cloudName = String(import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || '')
+    .trim()
+    .toLowerCase();
   const uploadPreset = String(import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || '').trim();
   if (!cloudName || !uploadPreset) return null;
-  if (!/^[a-zA-Z0-9_-]+$/.test(cloudName)) return null;
+  if (!/^[a-z0-9_-]+$/.test(cloudName)) return null;
   if (!/^[a-zA-Z0-9_.-]+$/.test(uploadPreset)) return null;
   return {
     provider: 'cloudinary',
@@ -109,7 +111,7 @@ export async function uploadImageToCloudinary(
   config: CloudinaryConfig,
   folder = 'pjs-ventures/vehicles'
 ): Promise<string> {
-  const cleanCloud = config.cloudName.trim();
+  const cleanCloud = config.cloudName.trim().toLowerCase();
   const cleanPreset = config.uploadPreset.trim();
   if (!cleanCloud || !cleanPreset) {
     throw new Error('Cloudinary Cloud Name and Unsigned Upload Preset are required.');
@@ -149,8 +151,15 @@ export async function uploadImageToCloudinary(
     | null;
 
   if (!res.ok || !payload?.secure_url) {
+    const rawMsg = payload?.error?.message || '';
+    const lower = rawMsg.toLowerCase();
+    if (lower.includes('unknown api key') || lower.includes('unsigned')) {
+      throw new Error(
+        `Cloudinary rejected the upload ("${rawMsg}"). Click "Update / Disconnect" and verify: (1) Cloud Name ("${cleanCloud}") matches your lowercase Cloud Name on Cloudinary Dashboard, and (2) Preset "${cleanPreset}" has Signing Mode set to "Unsigned" (not "Signed").`
+      );
+    }
     const msg =
-      payload?.error?.message ||
+      rawMsg ||
       `Cloudinary upload failed (HTTP ${res.status}). Check your Cloud Name and ensure the Upload Preset signing mode is set to "Unsigned".`;
     throw new Error(msg);
   }
@@ -162,9 +171,9 @@ export async function testCloudinaryPreset(
   cloudName: string,
   uploadPreset: string
 ): Promise<{ ok: boolean; error?: string }> {
-  const cleanCloud = cloudName.trim();
+  const cleanCloud = cloudName.trim().toLowerCase();
   const cleanPreset = uploadPreset.trim();
-  if (!/^[a-zA-Z0-9_-]+$/.test(cleanCloud)) {
+  if (!/^[a-z0-9_-]+$/.test(cleanCloud)) {
     return {
       ok: false,
       error: 'Cloud Name can only contain letters, numbers, underscores, and hyphens (e.g. dxyz123abc).',
@@ -199,11 +208,12 @@ export async function testCloudinaryPreset(
 
     if (!res.ok || !data?.secure_url) {
       const errMsg = data?.error?.message || `HTTP ${res.status}`;
-      if (errMsg.toLowerCase().includes('unsigned')) {
+      const lower = errMsg.toLowerCase();
+      if (lower.includes('unsigned') || lower.includes('unknown api key')) {
         return {
           ok: false,
           error:
-            'In Cloudinary Settings -> Upload -> Upload presets, change Signing Mode from "Signed" to "Unsigned" and save.',
+            `Cloudinary rejected the check ("${errMsg}"). Confirm your exact lowercase Cloud Name from the Cloudinary Dashboard, and set Signing Mode to "Unsigned" in Settings -> Upload -> Upload presets.`,
         };
       }
       return { ok: false, error: errMsg };

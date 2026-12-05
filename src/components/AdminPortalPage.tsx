@@ -8,7 +8,6 @@ import {
 import {
   Car,
   CheckCircle2,
-  CloudUpload,
   Copy,
   Edit3,
   ExternalLink,
@@ -112,10 +111,8 @@ interface AdminPortalPageProps {
   isFirebaseAdmin: boolean;
   isSuperAdmin: boolean;
   isPrimaryOwner: boolean;
-  cloudInitialized: boolean;
   cloudDuplicateCount?: number;
   currentUser: StaffUser | null;
-  onSyncLocalToCloud: () => Promise<PersistResult>;
   onPurgeDuplicateCloudDocs?: () => Promise<{ deletedCount: number; error?: string }>;
   onAddVehicle: (vehicle: Vehicle) => Promise<PersistResult> | PersistResult;
   onUpdateVehicle: (
@@ -176,10 +173,8 @@ export function AdminPortalPage({
   isFirebaseAdmin,
   isSuperAdmin,
   isPrimaryOwner,
-  cloudInitialized,
   cloudDuplicateCount = 0,
   currentUser,
-  onSyncLocalToCloud,
   onPurgeDuplicateCloudDocs,
   onAddVehicle,
   onUpdateVehicle,
@@ -213,8 +208,6 @@ export function AdminPortalPage({
   const [authUnauthorizedDomain, setAuthUnauthorizedDomain] = useState<string | null>(null);
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [copiedUid, setCopiedUid] = useState(false);
-  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
-  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
 
   const canManageUsers = isPrimaryOwner && isPrimaryOwnerUser(firebaseUser);
 
@@ -559,28 +552,6 @@ export function AdminPortalPage({
     setCreatedEmployeeCard(null);
   };
 
-  const handlePublishLocalInventoryToCloud = async () => {
-    if (isSyncingCloud) return;
-    setCloudSyncError(null);
-    setIsSyncingCloud(true);
-    try {
-      const res = await onSyncLocalToCloud();
-      if (res.savedToServer) {
-        setActionToast(
-          `Published ${vehicles.length} vehicle(s) live to Firestore cloud database for all public visitors.`
-        );
-      } else {
-        setCloudSyncError(res.error || 'Could not publish inventory to Firestore.');
-      }
-    } catch (err) {
-      setCloudSyncError(
-        err instanceof Error ? err.message : 'Cloud sync failed.'
-      );
-    } finally {
-      setIsSyncingCloud(false);
-    }
-  };
-
   const handleCreateEmployeeWithPassword = async (e: FormEvent) => {
     e.preventDefault();
     if (!canManageUsers || creatingEmployee) return;
@@ -791,7 +762,7 @@ export function AdminPortalPage({
       }
       await saveMediaSettingsToFirestore({
         provider: 'cloudinary',
-        cloudName: cloudinaryCloudInput.trim(),
+        cloudName: cloudinaryCloudInput.trim().toLowerCase(),
         uploadPreset: cloudinaryPresetInput.trim(),
       });
       setCloudinaryNotice({
@@ -1820,24 +1791,12 @@ export function AdminPortalPage({
               PJS Ventures Export Operations Console
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Signed in as <strong className="text-slate-800">{currentUser.fullName}</strong> ({currentUser.email}) ·{' '}
-              <span className={cloudInitialized ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
-                {cloudInitialized ? 'Cloud Live Sync Active' : 'Cloud Sync Pending'}
-              </span>
+              Signed in as <strong className="text-slate-800">{currentUser.fullName}</strong> ({currentUser.email})
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={handlePublishLocalInventoryToCloud}
-            disabled={isSyncingCloud}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
-          >
-            <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{isSyncingCloud ? 'Publishing...' : 'Sync Stock to Cloud'}</span>
-          </button>
           <button
             type="button"
             onClick={handleCopyAdminUrl}
@@ -1871,38 +1830,6 @@ export function AdminPortalPage({
           </button>
         </div>
       </div>
-
-      {/* First-Time Cloud Sync Callout Banner */}
-      {!cloudInitialized && (
-        <div className="mb-6 bg-amber-50 border border-amber-300 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
-          <div className="space-y-1 max-w-2xl">
-            <p className="font-display font-bold text-amber-950 text-sm">
-              Publish Your Inventory Globally to Public Visitors
-            </p>
-            <p className="text-amber-900 leading-relaxed">
-              Your browser currently holds <strong>{vehicles.length}</strong> vehicle(s). Click{' '}
-              <strong>Publish Current Stock to Cloud</strong> once so all non-logged-in visitors on{' '}
-              your live storefront immediately see your exact inventory and deleted demo stock stays removed globally.
-            </p>
-            {cloudSyncError && (
-              <p className="font-semibold text-[#B91C1C] pt-1">{cloudSyncError}</p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={handlePublishLocalInventoryToCloud}
-            disabled={isSyncingCloud}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer shrink-0 disabled:opacity-60"
-          >
-            <CloudUpload className="w-4 h-4" aria-hidden="true" />
-            <span>
-              {isSyncingCloud
-                ? 'Publishing to Cloud...'
-                : 'Publish Current Stock to Cloud'}
-            </span>
-          </button>
-        </div>
-      )}
 
       {/* Workspace Split: Sidebar Navigation (240px) + Main Content */}
       <div className="flex flex-col lg:flex-row gap-6 items-start">
@@ -3622,7 +3549,7 @@ export function AdminPortalPage({
                       <ImagePlus className="w-4 h-4 text-[#B91C1C]" aria-hidden="true" />
                       <span className="font-display font-bold text-slate-950 text-sm">
                         {activeCloudinaryConfig
-                          ? `HD Photo CDN Connected (${activeCloudinaryConfig.cloudName})`
+                          ? `HD Photo CDN Connected (${activeCloudinaryConfig.cloudName} · ${activeCloudinaryConfig.uploadPreset})`
                           : 'Unlimited HD Photo Storage (Free Cloudinary 25GB CDN)'}
                       </span>
                     </div>
@@ -3700,9 +3627,12 @@ export function AdminPortalPage({
                           id="cdn-cloud-name"
                           type="text"
                           required
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
                           value={cloudinaryCloudInput}
                           onChange={(e) => setCloudinaryCloudInput(e.target.value)}
-                          placeholder="e.g. pjsventures"
+                          placeholder="e.g. dxyz123abc"
                           className="w-full px-3 py-1.5 text-xs font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
                         />
                       </div>
@@ -3717,6 +3647,9 @@ export function AdminPortalPage({
                           id="cdn-upload-preset"
                           type="text"
                           required
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
                           value={cloudinaryPresetInput}
                           onChange={(e) => setCloudinaryPresetInput(e.target.value)}
                           placeholder="e.g. pjs_vehicles_unsigned"
