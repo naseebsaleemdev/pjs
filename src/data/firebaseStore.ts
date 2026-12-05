@@ -6,6 +6,7 @@ import {
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -40,7 +41,11 @@ import {
   Vehicle,
   VehicleAuctionSheet,
 } from '../types/vehicle';
-import { drawImageHighQuality } from '../utils/vehicleImageTools';
+import {
+  drawImageHighQuality,
+  encodeCanvasCompact,
+} from '../utils/vehicleImageTools';
+import { dedupeVehicles, sanitizeVehicleDocId } from '../utils/vehicleDedupe';
 
 export interface CloudAdminRecord {
   uid: string;
@@ -55,6 +60,7 @@ export interface CloudAdminRecord {
 export interface CloudInventorySnapshot {
   initialized: boolean;
   vehicles: Vehicle[];
+  duplicateIds: string[];
 }
 
 export async function getAuthorizedAdminProfile(
@@ -154,7 +160,7 @@ async function fitImageDataUrl(
     }
 
     let dim = maxDimension;
-    let quality = 0.9;
+    let quality = 0.86;
     let result = rawUrl;
 
     for (let attempt = 0; attempt < 10; attempt++) {
@@ -171,12 +177,15 @@ async function fitImageDataUrl(
       ctx.fillRect(0, 0, targetW, targetH);
       drawImageHighQuality(ctx, img, 0, 0, w, h, targetW, targetH);
 
-      result = canvas.toDataURL('image/jpeg', quality);
+      const encoded = encodeCanvasCompact(canvas, quality);
+      if (encoded) {
+        result = encoded;
+      }
       if (result.length <= maxChars) {
         return result;
       }
       dim = Math.max(240, Math.round(dim * 0.84));
-      quality = Math.max(0.48, quality - 0.06);
+      quality = Math.max(0.46, quality - 0.05);
     }
 
     if (result.length > maxChars) {
@@ -192,11 +201,7 @@ async function fitImageDataUrl(
 }
 
 function sanitizeVehicleId(rawId: string): string {
-  const cleaned = String(rawId || '')
-    .replace(/[^a-zA-Z0-9_-]/g, '-')
-    .replace(/-+/g, '-')
-    .slice(0, 128);
-  return cleaned || `pjv-unit-${Date.now()}`;
+  return sanitizeVehicleDocId(rawId);
 }
 
 const ALLOWED_FUELS = new Set(['Petrol', 'Gasoline', 'Diesel', 'Hybrid', 'Electric']);
@@ -319,7 +324,7 @@ function sanitizeVehicleDocPayload(
   };
 
   if (inlineUrlsOnly.length > 0) {
-    payload.galleryImages = inlineUrlsOnly.slice(0, 12);
+    payload.galleryImages = inlineUrlsOnly.slice(0, MAX_VEHICLE_GALLERY_PHOTOS);
   }
   if (vehicle.stockCountry && String(vehicle.stockCountry).trim()) {
     payload.stockCountry = String(vehicle.stockCountry).trim().slice(0, 60);
@@ -500,6 +505,7 @@ export function subscribeCloudInventory(
 ): Unsubscribe {
   let latestInitialized = false;
   let latestVehicles: Vehicle[] = [];
+  let latestDuplicateIds: string[] = [];
   let settingsLoaded = false;
   let vehiclesLoaded = false;
 
@@ -508,6 +514,7 @@ export function subscribeCloudInventory(
     onUpdate({
       initialized: latestInitialized,
       vehicles: latestVehicles,
+      duplicateIds: latestDuplicateIds,
     });
   };
 
@@ -537,7 +544,9 @@ export function subscribeCloudInventory(
         const tsB = Number(b.id.split('-').pop()) || 0;
         return tsB - tsA;
       });
-      latestVehicles = list;
+      const { uniqueVehicles, duplicateIds } = dedupeVehicles(list);
+      latestVehicles = uniqueVehicles;
+      latestDuplicateIds = duplicateIds;
       emitIfReady();
     },
     (error) => {
@@ -569,9 +578,13 @@ export async function fetchVehicleGalleryFromFirestore(
   }
 }
 
-export async function saveVehicleToFirestore(vehicle: Vehicle): Promise<void> {
+export async function saveVehicleToFirestore(
+  vehicle: Vehicle,
+  options?: { ensureInitialized?: boolean }
+): Promise<void> {
   const safeVehicleId = sanitizeVehicleId(vehicle.id);
   const path = `vehicles/${safeVehicleId}`;
+  const shouldWriteInitFlag = options?.ensureInitialized !== false;
   try {
     const rawGallery = (
       vehicle.galleryImages && vehicle.galleryImages.length > 0
@@ -581,25 +594,66 @@ export async function saveVehicleToFirestore(vehicle: Vehicle): Promise<void> {
       .filter(Boolean)
       .slice(0, MAX_VEHICLE_GALLERY_PHOTOS);
 
+    const allAreLightUrls =
+      rawGallery.length > 0 &&
+      rawGallery.every((u) => !u.startsWith('data:image/') && u.length <= 1500);
+
+    if (allAreLightUrls) {
+      const existingPhotosSnap = await getDocs(
+        collection(db, 'vehicles', safeVehicleId, 'photos')
+      );
+
+      const primaryBatch = writeBatch(db);
+      if (shouldWriteInitFlag) {
+        primaryBatch.set(doc(db, 'portal_settings', 'inventory'), {
+          initialized: true,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      primaryBatch.set(
+        doc(db, 'vehicles', safeVehicleId),
+        sanitizeVehicleDocPayload(
+          vehicle,
+          safeVehicleId,
+          rawGallery[0],
+          rawGallery.length,
+          rawGallery
+        )
+      );
+      await primaryBatch.commit();
+
+      // Remove any legacy Base64 subcollection docs if unit was previously saved with Base64
+      if (!existingPhotosSnap.empty) {
+        for (let i = 0; i < existingPhotosSnap.docs.length; i += 20) {
+          const cleanupBatch = writeBatch(db);
+          existingPhotosSnap.docs
+            .slice(i, i + 20)
+            .forEach((pDoc) => cleanupBatch.delete(pDoc.ref));
+          await cleanupBatch.commit();
+        }
+      }
+      return;
+    }
+
     const compressedCover = await fitImageDataUrl(
       rawGallery[0] || vehicle.imageUrl,
-      1280,
-      340000
+      800,
+      75000
     );
 
     const compressedPhotos: string[] = [];
     for (let i = 0; i < rawGallery.length; i += 4) {
       const batch = await Promise.all(
-        rawGallery.slice(i, i + 4).map((img) => fitImageDataUrl(img, 1600, 580000))
+        rawGallery.slice(i, i + 4).map((img) => fitImageDataUrl(img, 1440, 160000))
       );
       compressedPhotos.push(...batch);
     }
 
     const carouselCandidates: string[] = [];
-    const inlineSlice = rawGallery.slice(0, 5);
-    for (let i = 0; i < inlineSlice.length; i += 4) {
+    const inlineSlice = rawGallery.slice(0, 3);
+    for (let i = 0; i < inlineSlice.length; i += 3) {
       const batch = await Promise.all(
-        inlineSlice.slice(i, i + 4).map((img) => fitImageDataUrl(img, 800, 92000))
+        inlineSlice.slice(i, i + 3).map((img) => fitImageDataUrl(img, 720, 48000))
       );
       carouselCandidates.push(...batch);
     }
@@ -608,7 +662,7 @@ export async function saveVehicleToFirestore(vehicle: Vehicle): Promise<void> {
     let accumulatedCarouselChars = 0;
     for (const candidate of carouselCandidates) {
       if (inlineCarouselGallery.length >= MAX_VEHICLE_GALLERY_PHOTOS) break;
-      if (candidate && accumulatedCarouselChars + candidate.length <= 380000) {
+      if (candidate && accumulatedCarouselChars + candidate.length <= 140000) {
         inlineCarouselGallery.push(candidate);
         accumulatedCarouselChars += candidate.length;
       }
@@ -617,13 +671,22 @@ export async function saveVehicleToFirestore(vehicle: Vehicle): Promise<void> {
     const existingPhotosSnap = await getDocs(
       collection(db, 'vehicles', safeVehicleId, 'photos')
     );
-
-    // Commit parent vehicle document + portal initialization first so subcollection photo writes always see existing parent doc
-    const primaryBatch = writeBatch(db);
-    primaryBatch.set(doc(db, 'portal_settings', 'inventory'), {
-      initialized: true,
-      updatedAt: serverTimestamp(),
+    const existingPhotosMap = new Map<string, string>();
+    existingPhotosSnap.docs.forEach((pDoc) => {
+      const dataUrl = pDoc.data()?.dataUrl;
+      if (typeof dataUrl === 'string') {
+        existingPhotosMap.set(pDoc.id, dataUrl);
+      }
     });
+
+    // Commit parent vehicle document (and portal initialization flag only if not already initialized)
+    const primaryBatch = writeBatch(db);
+    if (shouldWriteInitFlag) {
+      primaryBatch.set(doc(db, 'portal_settings', 'inventory'), {
+        initialized: true,
+        updatedAt: serverTimestamp(),
+      });
+    }
     primaryBatch.set(
       doc(db, 'vehicles', safeVehicleId),
       sanitizeVehicleDocPayload(
@@ -636,13 +699,20 @@ export async function saveVehicleToFirestore(vehicle: Vehicle): Promise<void> {
     );
     await primaryBatch.commit();
 
-    // Commit high-resolution gallery photos in small 2-photo batches to stay well within Firestore RPC payload limits
-    const PHOTO_BATCH_SIZE = 2;
-    for (let i = 0; i < compressedPhotos.length; i += PHOTO_BATCH_SIZE) {
-      const chunk = compressedPhotos.slice(i, i + PHOTO_BATCH_SIZE);
+    // Delta-write only new or changed gallery photos to minimize Firestore daily write units
+    const changedPhotos: Array<{ idx: number; dataUrl: string }> = [];
+    compressedPhotos.forEach((dataUrl, idx) => {
+      const photoId = `photo_${idx}`;
+      if (existingPhotosMap.get(photoId) !== dataUrl) {
+        changedPhotos.push({ idx, dataUrl });
+      }
+    });
+
+    const PHOTO_BATCH_SIZE = 4;
+    for (let i = 0; i < changedPhotos.length; i += PHOTO_BATCH_SIZE) {
+      const chunk = changedPhotos.slice(i, i + PHOTO_BATCH_SIZE);
       const photoBatch = writeBatch(db);
-      chunk.forEach((dataUrl, offset) => {
-        const idx = i + offset;
+      chunk.forEach(({ idx, dataUrl }) => {
         const photoRef = doc(db, 'vehicles', safeVehicleId, 'photos', `photo_${idx}`);
         photoBatch.set(photoRef, {
           vehicleId: safeVehicleId,
@@ -667,17 +737,60 @@ export async function saveVehicleToFirestore(vehicle: Vehicle): Promise<void> {
   }
 }
 
-export async function deleteVehicleFromFirestore(vehicleId: string): Promise<void> {
+/**
+ * Lightweight metadata-only vehicle update (skips re-encoding or rewriting /photos blobs).
+ * Cuts Firestore write units from ~10,000+ down to just the parent doc fields.
+ */
+export async function updateVehicleMetadataInFirestore(
+  vehicle: Vehicle
+): Promise<void> {
+  const safeVehicleId = sanitizeVehicleId(vehicle.id);
+  const path = `vehicles/${safeVehicleId}`;
+  try {
+    const patch = sanitizeVehicleDocPayload(
+      vehicle,
+      safeVehicleId,
+      vehicle.imageUrl || '',
+      vehicle.photoCount ?? (vehicle.galleryImages?.length || 1),
+      []
+    );
+    delete patch.id;
+    delete patch.imageUrl;
+    delete patch.galleryImages;
+    delete patch.photoCount;
+
+    if (!vehicle.stockLocation || vehicle.stockLocation === 'Japan Yard') {
+      patch.portBalancePort = deleteField();
+      patch.portArrivalDate = deleteField();
+      patch.vesselName = deleteField();
+      patch.trackingStage = deleteField();
+      patch.portShippingMethod = deleteField();
+      patch.depositUsd = deleteField();
+      patch.portBalanceUsd = deleteField();
+    }
+
+    await updateDoc(doc(db, 'vehicles', safeVehicleId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteVehicleFromFirestore(
+  vehicleId: string,
+  options?: { ensureInitialized?: boolean }
+): Promise<void> {
   const path = `vehicles/${vehicleId}`;
   try {
     const photosSnap = await getDocs(
       collection(db, 'vehicles', vehicleId, 'photos')
     );
     const batch = writeBatch(db);
-    batch.set(doc(db, 'portal_settings', 'inventory'), {
-      initialized: true,
-      updatedAt: serverTimestamp(),
-    });
+    if (options?.ensureInitialized !== false) {
+      batch.set(doc(db, 'portal_settings', 'inventory'), {
+        initialized: true,
+        updatedAt: serverTimestamp(),
+      });
+    }
     photosSnap.docs.forEach((pDoc) => batch.delete(pDoc.ref));
     batch.delete(doc(db, 'vehicles', vehicleId));
     await batch.commit();
@@ -687,14 +800,15 @@ export async function deleteVehicleFromFirestore(vehicleId: string): Promise<voi
 }
 
 export async function bulkDeleteVehiclesFromFirestore(
-  vehicleIds: string[]
+  vehicleIds: string[],
+  options?: { ensureInitialized?: boolean }
 ): Promise<void> {
   const path = 'vehicles';
   try {
     for (const vid of vehicleIds) {
-      await deleteVehicleFromFirestore(vid);
+      await deleteVehicleFromFirestore(vid, options);
     }
-    if (vehicleIds.length === 0) {
+    if (vehicleIds.length === 0 && options?.ensureInitialized !== false) {
       await setDoc(doc(db, 'portal_settings', 'inventory'), {
         initialized: true,
         updatedAt: serverTimestamp(),
@@ -727,22 +841,41 @@ export async function clearAllVehiclesFromFirestore(): Promise<void> {
   }
 }
 
+export async function purgeDuplicateVehiclesFromFirestore(
+  duplicateIds: string[]
+): Promise<number> {
+  const uniqueDupIds = Array.from(new Set(duplicateIds.filter(Boolean)));
+  if (uniqueDupIds.length === 0) return 0;
+  const path = 'vehicles';
+  try {
+    let deletedCount = 0;
+    for (const vid of uniqueDupIds) {
+      await deleteVehicleFromFirestore(vid, { ensureInitialized: false });
+      deletedCount += 1;
+    }
+    return deletedCount;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function syncLocalInventoryToCloud(vehicles: Vehicle[]): Promise<void> {
   const path = 'vehicles';
   try {
-    if (vehicles.length === 0) {
+    const { uniqueVehicles } = dedupeVehicles(vehicles);
+    if (uniqueVehicles.length === 0) {
       await clearAllVehiclesFromFirestore();
       return;
     }
     const existingSnap = await getDocs(collection(db, 'vehicles'));
-    const nextIds = new Set(vehicles.map((v) => v.id));
+    const nextIds = new Set(uniqueVehicles.map((v) => sanitizeVehicleId(v.id)));
     for (const docSnap of existingSnap.docs) {
       if (!nextIds.has(docSnap.id)) {
-        await deleteVehicleFromFirestore(docSnap.id);
+        await deleteVehicleFromFirestore(docSnap.id, { ensureInitialized: false });
       }
     }
-    for (const v of vehicles) {
-      await saveVehicleToFirestore(v);
+    for (const v of uniqueVehicles) {
+      await saveVehicleToFirestore(v, { ensureInitialized: false });
     }
     await setDoc(doc(db, 'portal_settings', 'inventory'), {
       initialized: true,
@@ -1250,6 +1383,94 @@ export async function removeStaffInvite(inviteId: string): Promise<void> {
   const path = `staff_invites/${inviteId}`;
   try {
     await deleteDoc(doc(db, 'staff_invites', inviteId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export interface CloudMediaSettings {
+  provider: 'cloudinary';
+  cloudName: string;
+  uploadPreset: string;
+}
+
+export async function getMediaSettingsFromFirestore(): Promise<CloudMediaSettings | null> {
+  const path = 'media_settings/cloudinary';
+  try {
+    const snap = await getDoc(doc(db, 'media_settings', 'cloudinary'));
+    if (!snap.exists()) return null;
+    const data = snap.data() as Record<string, unknown>;
+    const cloudName = String(data.cloudName || '').trim();
+    const uploadPreset = String(data.uploadPreset || '').trim();
+    if (!cloudName || !uploadPreset) return null;
+    return {
+      provider: 'cloudinary',
+      cloudName,
+      uploadPreset,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export function subscribeMediaSettings(
+  onUpdate: (settings: CloudMediaSettings | null) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'media_settings', 'cloudinary'),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(null);
+        return;
+      }
+      const data = snap.data() as Record<string, unknown>;
+      const cloudName = String(data.cloudName || '').trim();
+      const uploadPreset = String(data.uploadPreset || '').trim();
+      if (!cloudName || !uploadPreset) {
+        onUpdate(null);
+        return;
+      }
+      onUpdate({
+        provider: 'cloudinary',
+        cloudName,
+        uploadPreset,
+      });
+    },
+    (error) => {
+      onError?.(error);
+    }
+  );
+}
+
+export async function saveMediaSettingsToFirestore(
+  settings: CloudMediaSettings
+): Promise<void> {
+  const path = 'media_settings/cloudinary';
+  const cleanCloud = settings.cloudName.trim().slice(0, 80);
+  const cleanPreset = settings.uploadPreset.trim().slice(0, 100);
+  if (!/^[a-zA-Z0-9_-]+$/.test(cleanCloud)) {
+    throw new Error('Invalid Cloudinary Cloud Name.');
+  }
+  if (!/^[a-zA-Z0-9_.-]+$/.test(cleanPreset)) {
+    throw new Error('Invalid Cloudinary Upload Preset.');
+  }
+  try {
+    await setDoc(doc(db, 'media_settings', 'cloudinary'), {
+      provider: 'cloudinary',
+      cloudName: cleanCloud,
+      uploadPreset: cleanPreset,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteMediaSettingsFromFirestore(): Promise<void> {
+  const path = 'media_settings/cloudinary';
+  try {
+    await deleteDoc(doc(db, 'media_settings', 'cloudinary'));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

@@ -266,14 +266,50 @@ export function drawImageHighQuality(
 }
 
 /**
+ * Encodes a canvas into the smallest crisp format supported by the browser (prefers WebP, falls back to JPEG).
+ */
+export function encodeCanvasCompact(
+  canvas: HTMLCanvasElement,
+  quality = 0.86
+): string {
+  const safeQ = Math.min(0.95, Math.max(0.4, quality));
+  let webp = '';
+  try {
+    webp = canvas.toDataURL('image/webp', safeQ);
+  } catch {
+    webp = '';
+  }
+
+  let jpeg = '';
+  try {
+    jpeg = canvas.toDataURL('image/jpeg', safeQ);
+  } catch {
+    jpeg = '';
+  }
+
+  const validWebp = webp.startsWith('data:image/webp') ? webp : '';
+  const validJpeg = jpeg.startsWith('data:image/jpeg') ? jpeg : '';
+
+  if (validWebp && validJpeg) {
+    return validWebp.length <= validJpeg.length ? validWebp : validJpeg;
+  }
+  return validWebp || validJpeg;
+}
+
+/**
  * Renders a trimmed, uniform 4:3 data URL from any image source if CORS permits.
  */
 export async function normalizeVehicleImageUrl(
   src: string,
   maxWidth = 1600,
-  quality = 0.92
+  quality = 0.9
 ): Promise<string> {
   if (!src || typeof window === 'undefined' || typeof document === 'undefined') {
+    return src;
+  }
+
+  // Cloudinary URLs uploaded through the portal are already cropped 4:3 and served crisply by CDN
+  if (src.includes('res.cloudinary.com/')) {
     return src;
   }
 
@@ -323,8 +359,8 @@ export async function normalizeVehicleImageUrl(
       if (!ctx) return src;
 
       drawImageHighQuality(ctx, img, sx, sy, sw, sh, outW, outH);
-      const output = canvas.toDataURL('image/jpeg', quality);
-      if (output.startsWith('data:image/jpeg')) {
+      const output = encodeCanvasCompact(canvas, quality);
+      if (output) {
         rememberNormalized(src, output);
         return output;
       }

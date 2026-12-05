@@ -74,6 +74,7 @@ import {
   deleteQueryFromFirestore,
   deleteVehicleFromFirestore,
   getAuthorizedAdminProfile,
+  purgeDuplicateVehiclesFromFirestore,
   saveBlogPostToFirestore,
   saveChassisReportToFirestore,
   saveVehicleToFirestore,
@@ -83,6 +84,7 @@ import {
   subscribeCloudInventory,
   syncLocalInventoryToCloud,
   updateQueryInFirestore,
+  updateVehicleMetadataInFirestore,
 } from './data/firebaseStore';
 import {
   PersistResult,
@@ -101,6 +103,7 @@ import {
 } from './data/portDetector';
 import { VEHICLES } from './data/vehicles';
 import { auth, isPrimaryOwnerUser } from './firebase';
+import { dedupeVehicles, sanitizeVehicleDocId } from './utils/vehicleDedupe';
 import {
   BlogPost,
   BodyType,
@@ -244,7 +247,7 @@ export default function App() {
   );
 
   const [vehicles, setVehicles] = useState<Vehicle[]>(
-    () => initialLocalRecord?.vehicles ?? VEHICLES
+    () => dedupeVehicles(initialLocalRecord?.vehicles ?? VEHICLES).uniqueVehicles
   );
   const vehiclesRef = useRef<Vehicle[]>(vehicles);
   const inventoryMetaRef = useRef<{ initialized: boolean; updatedAt: number }>({
@@ -265,6 +268,7 @@ export default function App() {
 
   const [cloudLoaded, setCloudLoaded] = useState<boolean>(false);
   const [cloudInitialized, setCloudInitialized] = useState<boolean>(false);
+  const [cloudDuplicateIds, setCloudDuplicateIds] = useState<string[]>([]);
   const cloudInitializedRef = useRef<boolean>(false);
   const hadCloudBlogsRef = useRef<boolean>(false);
 
@@ -346,21 +350,25 @@ export default function App() {
 
         // Prefer newest initialized record; break ties in favor of server
         candidates.sort((a, b) => b.updatedAt - a.updatedAt);
-        const winner = candidates[0];
+        const rawWinner = candidates[0];
+        const cleanWinner = {
+          ...rawWinner,
+          vehicles: dedupeVehicles(rawWinner.vehicles).uniqueVehicles,
+        };
 
-        vehiclesRef.current = winner.vehicles;
+        vehiclesRef.current = cleanWinner.vehicles;
         inventoryMetaRef.current = {
           initialized: true,
-          updatedAt: winner.updatedAt,
+          updatedAt: cleanWinner.updatedAt,
         };
-        setVehicles(winner.vehicles);
+        setVehicles(cleanWinner.vehicles);
 
         // Keep IndexedDB and localStorage mirrored with authoritative record
-        void saveInventoryToIdb(winner);
-        saveInventoryToLocalStorage(winner);
+        void saveInventoryToIdb(cleanWinner);
+        saveInventoryToLocalStorage(cleanWinner);
 
         if (window.location.pathname.startsWith('/car/')) {
-          setRoute(parseLocationRoute(winner.vehicles));
+          setRoute(parseLocationRoute(cleanWinner.vehicles));
         }
       }
     );
@@ -415,21 +423,23 @@ export default function App() {
         cloudInitializedRef.current = snapshot.initialized;
 
         if (snapshot.initialized) {
+          const cleanVehicles = dedupeVehicles(snapshot.vehicles).uniqueVehicles;
+          setCloudDuplicateIds(snapshot.duplicateIds || []);
           const syncedAt = Date.now();
-          vehiclesRef.current = snapshot.vehicles;
+          vehiclesRef.current = cleanVehicles;
           inventoryMetaRef.current = { initialized: true, updatedAt: syncedAt };
-          setVehicles(snapshot.vehicles);
+          setVehicles(cleanVehicles);
 
           const record = {
             initialized: true,
             updatedAt: syncedAt,
-            vehicles: snapshot.vehicles,
+            vehicles: cleanVehicles,
           };
           void saveInventoryToIdb(record);
           saveInventoryToLocalStorage(record);
 
           if (window.location.pathname.startsWith('/car/')) {
-            setRoute(parseLocationRoute(snapshot.vehicles));
+            setRoute(parseLocationRoute(cleanVehicles));
           }
         }
       },
@@ -864,7 +874,7 @@ export default function App() {
     updater: (prev: Vehicle[]) => Vehicle[],
     cloudSyncFn?: (nextVehicles: Vehicle[]) => Promise<void>
   ): Promise<PersistResult> => {
-    const nextVehicles = updater(vehiclesRef.current);
+    const nextVehicles = dedupeVehicles(updater(vehiclesRef.current)).uniqueVehicles;
 
     let savedToServer = false;
     let error: string | undefined;
@@ -942,29 +952,86 @@ export default function App() {
     }
   };
 
-  const handleAddVehicle = (newVehicle: Vehicle): Promise<PersistResult> =>
-    persistNextVehicles(
-      (prev) => [newVehicle, ...prev.filter((v) => v.id !== newVehicle.id)],
-      async (nextVehicles) => {
-        if (!cloudInitializedRef.current) {
-          await syncLocalInventoryToCloud(nextVehicles);
-        } else {
-          await saveVehicleToFirestore(newVehicle);
-        }
-      }
-    );
+  const handlePurgeDuplicateCloudDocs = async (): Promise<{
+    deletedCount: number;
+    error?: string;
+  }> => {
+    if (!isFirebaseAdminRef.current) {
+      return {
+        deletedCount: 0,
+        error: 'Sign in with an authorized Owner or Employee account first.',
+      };
+    }
+    try {
+      const deletedCount = await purgeDuplicateVehiclesFromFirestore(
+        cloudDuplicateIds
+      );
+      setCloudDuplicateIds([]);
+      return { deletedCount };
+    } catch (err) {
+      return {
+        deletedCount: 0,
+        error: formatCloudErrorMessage(
+          err,
+          'Could not remove duplicate database copies.'
+        ),
+      };
+    }
+  };
 
-  const handleUpdateVehicle = (updated: Vehicle): Promise<PersistResult> =>
-    persistNextVehicles(
-      (prev) => prev.map((v) => (v.id === updated.id ? updated : v)),
+  const handleAddVehicle = (newVehicle: Vehicle): Promise<PersistResult> => {
+    const normalizedVehicle: Vehicle = {
+      ...newVehicle,
+      id: sanitizeVehicleDocId(newVehicle.id),
+    };
+    return persistNextVehicles(
+      (prev) =>
+        dedupeVehicles([
+          normalizedVehicle,
+          ...prev.filter((v) => v.id !== normalizedVehicle.id),
+        ]).uniqueVehicles,
       async (nextVehicles) => {
         if (!cloudInitializedRef.current) {
           await syncLocalInventoryToCloud(nextVehicles);
         } else {
-          await saveVehicleToFirestore(updated);
+          await saveVehicleToFirestore(normalizedVehicle, {
+            ensureInitialized: false,
+          });
         }
       }
     );
+  };
+
+  const handleUpdateVehicle = (
+    updated: Vehicle,
+    options?: { metadataOnly?: boolean }
+  ): Promise<PersistResult> => {
+    const normalizedVehicle: Vehicle = {
+      ...updated,
+      id: sanitizeVehicleDocId(updated.id),
+    };
+    return persistNextVehicles(
+      (prev) =>
+        dedupeVehicles(
+          prev.map((v) =>
+            v.id === normalizedVehicle.id || v.id === updated.id
+              ? normalizedVehicle
+              : v
+          )
+        ).uniqueVehicles,
+      async (nextVehicles) => {
+        if (!cloudInitializedRef.current) {
+          await syncLocalInventoryToCloud(nextVehicles);
+        } else if (options?.metadataOnly) {
+          await updateVehicleMetadataInFirestore(normalizedVehicle);
+        } else {
+          await saveVehicleToFirestore(normalizedVehicle, {
+            ensureInitialized: false,
+          });
+        }
+      }
+    );
+  };
 
   const handleDeleteVehicle = (vehicleId: string): Promise<PersistResult> => {
     return persistNextVehicles(
@@ -973,7 +1040,9 @@ export default function App() {
         if (!cloudInitializedRef.current) {
           await syncLocalInventoryToCloud(nextVehicles);
         } else {
-          await deleteVehicleFromFirestore(vehicleId);
+          await deleteVehicleFromFirestore(vehicleId, {
+            ensureInitialized: false,
+          });
         }
       }
     ).then((res) => {
@@ -993,7 +1062,9 @@ export default function App() {
         if (!cloudInitializedRef.current) {
           await syncLocalInventoryToCloud(nextVehicles);
         } else {
-          await bulkDeleteVehiclesFromFirestore(vehicleIds);
+          await bulkDeleteVehiclesFromFirestore(vehicleIds, {
+            ensureInitialized: false,
+          });
         }
       }
     ).then((res) => {
@@ -1749,8 +1820,10 @@ export default function App() {
             isSuperAdmin={isSuperAdmin}
             isPrimaryOwner={isPrimaryOwner}
             cloudInitialized={cloudInitialized}
+            cloudDuplicateCount={cloudDuplicateIds.length}
             currentUser={staffUser}
             onSyncLocalToCloud={handleSyncLocalToCloud}
+            onPurgeDuplicateCloudDocs={handlePurgeDuplicateCloudDocs}
             onAddVehicle={handleAddVehicle}
             onUpdateVehicle={handleUpdateVehicle}
             onDeleteVehicle={handleDeleteVehicle}

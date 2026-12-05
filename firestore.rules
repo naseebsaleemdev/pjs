@@ -160,7 +160,7 @@ service cloud.firestore {
       data.imageUrl is string && data.imageUrl.size() <= 350000 &&
       (!('galleryImages' in data) || (
         data.galleryImages is list &&
-        data.galleryImages.size() <= 12 &&
+        data.galleryImages.size() <= 30 &&
         (data.galleryImages.size() == 0 || data.galleryImages[0] is string)
       )) &&
       (!('photoCount' in data) || (data.photoCount is number && data.photoCount >= 0 && data.photoCount <= 30)) &&
@@ -187,6 +187,17 @@ service cloud.firestore {
       return data.keys().hasAll(['initialized', 'updatedAt']) &&
         data.keys().hasOnly(['initialized', 'updatedAt']) &&
         data.initialized is bool &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidMediaSettings(data) {
+      return data.keys().hasAll(['provider', 'cloudName', 'uploadPreset', 'updatedAt']) &&
+        data.keys().hasOnly(['provider', 'cloudName', 'uploadPreset', 'updatedAt']) &&
+        data.provider == 'cloudinary' &&
+        data.cloudName is string && data.cloudName.size() >= 1 && data.cloudName.size() <= 80 &&
+        data.cloudName.matches('^[a-zA-Z0-9_-]+$') &&
+        data.uploadPreset is string && data.uploadPreset.size() >= 1 && data.uploadPreset.size() <= 100 &&
+        data.uploadPreset.matches('^[a-zA-Z0-9_.-]+$') &&
         data.updatedAt == request.time;
     }
 
@@ -359,6 +370,18 @@ service cloud.firestore {
         isValidPortalSettings(incoming()) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['initialized', 'updatedAt']);
       allow delete: if false;
+    }
+
+    // Optional Admin CDN Upload Settings (Cloudinary unsigned preset, Admin-only)
+    match /media_settings/{settingId} {
+      allow get: if isAdmin() && isValidId(settingId) && settingId == 'cloudinary';
+      allow list: if false;
+      allow create: if isAdmin() && isValidId(settingId) && settingId == 'cloudinary' &&
+        isValidMediaSettings(incoming());
+      allow update: if isAdmin() && isValidId(settingId) && settingId == 'cloudinary' &&
+        isValidMediaSettings(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['provider', 'cloudName', 'uploadPreset', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(settingId) && settingId == 'cloudinary';
     }
 
     // Buyer Inquiries (Public create, Admin-only read/update/delete for PII isolation)

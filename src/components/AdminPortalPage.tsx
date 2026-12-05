@@ -37,16 +37,26 @@ import {
 import {
   addStaffInvite,
   createEmployeeAccountWithPassword,
+  deleteMediaSettingsFromFirestore,
   fetchCloudAdmins,
   fetchStaffInvites,
   fetchVehicleGalleryFromFirestore,
   removeCloudAdmin,
   removeStaffInvite,
+  saveMediaSettingsToFirestore,
+  subscribeMediaSettings,
   updateCloudAdmin,
   updateStaffInvite,
   type CloudAdminRecord,
+  type CloudMediaSettings,
   type StaffInviteRecord,
 } from '../data/firebaseStore';
+import {
+  getEnvCloudinaryConfig,
+  testCloudinaryPreset,
+  uploadImageToCloudinary,
+  type CloudinaryConfig,
+} from '../utils/cloudinaryUpload';
 import { compressImageFile, PersistResult } from '../data/inventoryStorage';
 import { DESTINATION_PORTS } from '../data/ports';
 import {
@@ -77,6 +87,11 @@ import {
   VehicleAuctionSheet,
 } from '../types/vehicle';
 import { formatPortArrivalDate, PORT_TRACKING_STEPS } from '../utils/portSchedule';
+import {
+  findMatchingExistingVehicle,
+  getNextUniqueStockNo,
+  sanitizeVehicleDocId,
+} from '../utils/vehicleDedupe';
 import { VehicleInformationSheetDocument } from './AuctionSheetView';
 
 interface AdminPortalPageProps {
@@ -98,10 +113,15 @@ interface AdminPortalPageProps {
   isSuperAdmin: boolean;
   isPrimaryOwner: boolean;
   cloudInitialized: boolean;
+  cloudDuplicateCount?: number;
   currentUser: StaffUser | null;
   onSyncLocalToCloud: () => Promise<PersistResult>;
+  onPurgeDuplicateCloudDocs?: () => Promise<{ deletedCount: number; error?: string }>;
   onAddVehicle: (vehicle: Vehicle) => Promise<PersistResult> | PersistResult;
-  onUpdateVehicle: (vehicle: Vehicle) => Promise<PersistResult> | PersistResult;
+  onUpdateVehicle: (
+    vehicle: Vehicle,
+    options?: { metadataOnly?: boolean }
+  ) => Promise<PersistResult> | PersistResult;
   onDeleteVehicle: (vehicleId: string) => Promise<PersistResult> | PersistResult;
   onBulkDeleteVehicles: (vehicleIds: string[]) => Promise<PersistResult> | PersistResult;
   onClearAllVehicles: () => Promise<PersistResult> | PersistResult;
@@ -157,8 +177,10 @@ export function AdminPortalPage({
   isSuperAdmin,
   isPrimaryOwner,
   cloudInitialized,
+  cloudDuplicateCount = 0,
   currentUser,
   onSyncLocalToCloud,
+  onPurgeDuplicateCloudDocs,
   onAddVehicle,
   onUpdateVehicle,
   onDeleteVehicle,
@@ -276,10 +298,17 @@ export function AdminPortalPage({
   const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
   const [make, setMake] = useState('Toyota');
   const [model, setModel] = useState('');
-  const [stockNo, setStockNo] = useState(`PJV-${84500 + vehicles.length}`);
+  const [stockNo, setStockNo] = useState(() => getNextUniqueStockNo(vehicles));
   const [year, setYear] = useState(2022);
   const [bodyType, setBodyType] = useState<Exclude<BodyType, 'All'>>('SUV');
   const [chassisCode, setChassisCode] = useState('');
+
+  useEffect(() => {
+    if (editingVehicleId) return;
+    if (vehicles.some((v) => v.stockNo === stockNo) && !model.trim() && !chassisCode.trim()) {
+      setStockNo(getNextUniqueStockNo(vehicles));
+    }
+  }, [vehicles, editingVehicleId, stockNo, model, chassisCode]);
   const [engineCc, setEngineCc] = useState(1998);
   const [fuel, setFuel] = useState<Vehicle['fuel']>('Gasoline');
   const [transmission, setTransmission] = useState<Vehicle['transmission']>('Automatic');
@@ -304,8 +333,29 @@ export function AdminPortalPage({
   const [depositUsd, setDepositUsd] = useState(5000);
   const [portBalanceUsd, setPortBalanceUsd] = useState(18500);
   const [galleryImages, setGalleryImages] = useState<string[]>([]);
+  const [photosDirty, setPhotosDirty] = useState(false);
   const [urlInput, setUrlInput] = useState('');
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const envCloudinaryConfig = getEnvCloudinaryConfig();
+  const [cloudMediaConfig, setCloudMediaConfig] = useState<CloudMediaSettings | null>(null);
+  const activeCloudinaryConfig: CloudinaryConfig | null = cloudMediaConfig
+    ? { ...cloudMediaConfig, source: 'firestore' }
+    : envCloudinaryConfig;
+  const [showCloudinarySetup, setShowCloudinarySetup] = useState(false);
+  const [cloudinaryCloudInput, setCloudinaryCloudInput] = useState(
+    () => envCloudinaryConfig?.cloudName || ''
+  );
+  const [cloudinaryPresetInput, setCloudinaryPresetInput] = useState(
+    () => envCloudinaryConfig?.uploadPreset || ''
+  );
+  const [savingCloudinary, setSavingCloudinary] = useState(false);
+  const [cloudinaryNotice, setCloudinaryNotice] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+  const [uploadProgressText, setUploadProgressText] = useState<string | null>(null);
+  const [migratingBase64, setMigratingBase64] = useState(false);
+  const [migrationProgress, setMigrationProgress] = useState<string | null>(null);
   const [featuresText, setFeaturesText] = useState(
     STANDARD_JDM_STARTER_OPTIONS.join(', ')
   );
@@ -336,10 +386,26 @@ export function AdminPortalPage({
   const [isProcessingImages, setIsProcessingImages] = useState(false);
   const [isSavingVehicle, setIsSavingVehicle] = useState(false);
   const [vehicleSaveError, setVehicleSaveError] = useState<string | null>(null);
+  const [duplicateMatchVehicle, setDuplicateMatchVehicle] = useState<Vehicle | null>(null);
+  const [isPurgingDuplicates, setIsPurgingDuplicates] = useState(false);
   const [selectedVehicleIds, setSelectedVehicleIds] = useState<string[]>([]);
   const [confirmClearStock, setConfirmClearStock] = useState(false);
   const [confirmClearQueries, setConfirmClearQueries] = useState(false);
   const [confirmClearBlogs, setConfirmClearBlogs] = useState(false);
+
+  useEffect(() => {
+    if (!isFirebaseAdmin) {
+      setCloudMediaConfig(null);
+      return;
+    }
+    return subscribeMediaSettings((cfg) => {
+      setCloudMediaConfig(cfg);
+      if (cfg) {
+        setCloudinaryCloudInput(cfg.cloudName);
+        setCloudinaryPresetInput(cfg.uploadPreset);
+      }
+    });
+  }, [isFirebaseAdmin]);
 
   useEffect(() => {
     if (!saveToast) return;
@@ -705,6 +771,151 @@ export function AdminPortalPage({
       .includes(s);
   });
 
+  const handleSaveCloudinarySettings = async (e: FormEvent) => {
+    e.preventDefault();
+    if (savingCloudinary) return;
+    setCloudinaryNotice(null);
+    setSavingCloudinary(true);
+    try {
+      const check = await testCloudinaryPreset(
+        cloudinaryCloudInput,
+        cloudinaryPresetInput
+      );
+      if (!check.ok) {
+        setCloudinaryNotice({
+          type: 'err',
+          text: check.error || 'Could not verify Cloudinary upload preset.',
+        });
+        return;
+      }
+      await saveMediaSettingsToFirestore({
+        provider: 'cloudinary',
+        cloudName: cloudinaryCloudInput.trim(),
+        uploadPreset: cloudinaryPresetInput.trim(),
+      });
+      setCloudinaryNotice({
+        type: 'ok',
+        text: 'Cloudinary CDN connected & verified! Uploaded vehicle photos now save as lightweight HD URLs (~3 writes/car).',
+      });
+      setShowCloudinarySetup(false);
+    } catch (err) {
+      setCloudinaryNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Could not save Cloudinary settings.',
+      });
+    } finally {
+      setSavingCloudinary(false);
+    }
+  };
+
+  const handleDisconnectCloudinary = async () => {
+    if (savingCloudinary) return;
+    setSavingCloudinary(true);
+    setCloudinaryNotice(null);
+    try {
+      await deleteMediaSettingsFromFirestore();
+      setCloudinaryCloudInput(envCloudinaryConfig?.cloudName || '');
+      setCloudinaryPresetInput(envCloudinaryConfig?.uploadPreset || '');
+      setCloudinaryNotice({
+        type: 'ok',
+        text: 'Disconnected custom Cloudinary preset. Reverted to built-in compact WebP storage.',
+      });
+    } catch (err) {
+      setCloudinaryNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Could not remove Cloudinary config.',
+      });
+    } finally {
+      setSavingCloudinary(false);
+    }
+  };
+
+  const base64VehiclesCount = vehicles.filter(
+    (v) =>
+      v.imageUrl?.startsWith('data:image/') ||
+      Boolean(v.galleryImages?.some((img) => img.startsWith('data:image/')))
+  ).length;
+
+  const handleMigrateBase64VehiclesToCloudinary = async () => {
+    if (!activeCloudinaryConfig || migratingBase64) return;
+    const targets = vehicles.filter(
+      (v) =>
+        v.imageUrl?.startsWith('data:image/') ||
+        Boolean(v.galleryImages?.some((img) => img.startsWith('data:image/')))
+    );
+    if (targets.length === 0) {
+      setActionToast('All vehicles are already using lightweight image URLs.');
+      return;
+    }
+    setMigratingBase64(true);
+    setCloudinaryNotice(null);
+    let migrated = 0;
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        const v = targets[i];
+        setMigrationProgress(
+          `Migrating ${i + 1}/${targets.length}: ${v.year} ${v.make} ${v.model} (${v.stockNo})...`
+        );
+        let sourceGallery =
+          v.galleryImages && v.galleryImages.length > 0
+            ? v.galleryImages
+            : v.imageUrl
+              ? [v.imageUrl]
+              : [];
+        const cloudPhotos = await fetchVehicleGalleryFromFirestore(v.id).catch(() => []);
+        if (cloudPhotos.length > 0) {
+          sourceGallery = cloudPhotos;
+        }
+        const uploadedUrls: string[] = [];
+        for (const item of sourceGallery.slice(0, MAX_VEHICLE_GALLERY_PHOTOS)) {
+          if (item.startsWith('data:image/')) {
+            const url = await uploadImageToCloudinary(
+              item,
+              activeCloudinaryConfig,
+              `pjs-ventures/vehicles/${sanitizeVehicleDocId(v.id)}`
+            );
+            uploadedUrls.push(url);
+          } else if (item) {
+            uploadedUrls.push(item);
+          }
+        }
+        if (uploadedUrls.length > 0) {
+          const res = await onUpdateVehicle(
+            {
+              ...v,
+              imageUrl: uploadedUrls[0],
+              galleryImages: uploadedUrls,
+              photoCount: uploadedUrls.length,
+            },
+            { metadataOnly: false }
+          );
+          if (!res || !res.savedToServer) {
+            throw new Error(res?.error || `Failed saving migrated car ${v.stockNo}`);
+          }
+          migrated += 1;
+        }
+      }
+      setActionToast(
+        `Converted ${migrated} vehicle(s) to Cloudinary HD URLs — legacy Base64 photo blobs removed!`
+      );
+      setCloudinaryNotice({
+        type: 'ok',
+        text: `Converted ${migrated} existing vehicle(s) to fast Cloudinary CDN URLs.`,
+      });
+    } catch (err) {
+      setCloudinaryNotice({
+        type: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Migration stopped early. Retry anytime — already converted cars are saved.',
+      });
+    } finally {
+      setMigratingBase64(false);
+      setMigrationProgress(null);
+    }
+  };
+
   const handleImageFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
@@ -722,27 +933,62 @@ export function AdminPortalPage({
     e.target.value = '';
 
     setIsProcessingImages(true);
+    setUploadProgressText(
+      activeCloudinaryConfig
+        ? `Uploading 0/${selectedFiles.length} HD photos to Cloudinary CDN...`
+        : `Optimizing ${selectedFiles.length} photo(s) in WebP HD...`
+    );
     setVehicleSaveError(null);
     try {
-      const compressedUrls: string[] = [];
-      for (let i = 0; i < selectedFiles.length; i += 4) {
-        const chunk = await Promise.all(
-          selectedFiles.slice(i, i + 4).map((file) => compressImageFile(file))
-        );
-        compressedUrls.push(...chunk);
+      const processedUrls: string[] = [];
+      let completed = 0;
+
+      if (activeCloudinaryConfig) {
+        for (let i = 0; i < selectedFiles.length; i += 3) {
+          const slice = selectedFiles.slice(i, i + 3);
+          const chunk = await Promise.all(
+            slice.map(async (file) => {
+              const cdnUrl = await uploadImageToCloudinary(
+                file,
+                activeCloudinaryConfig,
+                'pjs-ventures/vehicles'
+              );
+              completed += 1;
+              setUploadProgressText(
+                `Uploaded ${completed}/${selectedFiles.length} HD photos to Cloudinary CDN...`
+              );
+              return cdnUrl;
+            })
+          );
+          processedUrls.push(...chunk);
+        }
+      } else {
+        for (let i = 0; i < selectedFiles.length; i += 4) {
+          const chunk = await Promise.all(
+            selectedFiles.slice(i, i + 4).map((file) => compressImageFile(file))
+          );
+          processedUrls.push(...chunk);
+        }
       }
+
       setGalleryImages((prev) =>
-        [...prev, ...compressedUrls].slice(0, MAX_VEHICLE_GALLERY_PHOTOS)
+        [...prev, ...processedUrls].slice(0, MAX_VEHICLE_GALLERY_PHOTOS)
       );
+      setPhotosDirty(true);
       if (truncated) {
         setVehicleSaveError(
           `Added ${selectedFiles.length} photo(s). Maximum carousel limit is ${MAX_VEHICLE_GALLERY_PHOTOS} photos per vehicle.`
         );
       }
-    } catch {
-      setVehicleSaveError('Could not process one or more selected photos.');
+    } catch (err) {
+      setVehicleSaveError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not process one or more selected photos.'
+      );
     } finally {
       setIsProcessingImages(false);
+      setUploadProgressText(null);
     }
   };
 
@@ -759,6 +1005,7 @@ export function AdminPortalPage({
     setGalleryImages((prev) =>
       [...prev, trimmed].slice(0, MAX_VEHICLE_GALLERY_PHOTOS)
     );
+    setPhotosDirty(true);
     setUrlInput('');
   };
 
@@ -772,6 +1019,7 @@ export function AdminPortalPage({
       next[target] = temp;
       return next;
     });
+    setPhotosDirty(true);
   };
 
   const handleSetCover = (idx: number) => {
@@ -780,10 +1028,12 @@ export function AdminPortalPage({
       const picked = prev[idx];
       return [picked, ...prev.filter((_, i) => i !== idx)];
     });
+    setPhotosDirty(true);
   };
 
   const handleRemoveImage = (idx: number) => {
     setGalleryImages((prev) => prev.filter((_, i) => i !== idx));
+    setPhotosDirty(true);
     setVehicleSaveError(null);
   };
 
@@ -799,6 +1049,7 @@ export function AdminPortalPage({
     setTrackingStage('In Transit');
     setPortShippingMethod('Ro-Ro Vessel');
     setGalleryImages([]);
+    setPhotosDirty(false);
     setSheetEnabled(true);
     setSheetModelType('');
     setSheetColorNo('');
@@ -815,7 +1066,8 @@ export function AdminPortalPage({
     setSheetPanelMarks({});
     setShowSheetLivePreview(false);
     setVehicleSaveError(null);
-    setStockNo(`PJV-${84500 + vehicles.length + 1}`);
+    setDuplicateMatchVehicle(null);
+    setStockNo(getNextUniqueStockNo(vehicles));
   };
 
   const startEditVehicle = (v: Vehicle) => {
@@ -878,20 +1130,30 @@ export function AdminPortalPage({
           ? [v.imageUrl]
           : [];
     setGalleryImages(initialPhotos);
+    setPhotosDirty(false);
     setVehicleSaveError(null);
+    setDuplicateMatchVehicle(null);
     setAddedBanner(null);
     setActiveTab('add-car');
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
-    fetchVehicleGalleryFromFirestore(v.id)
-      .then((cloudPhotos) => {
-        if (cloudPhotos.length > 0) {
-          setGalleryImages(cloudPhotos.slice(0, MAX_VEHICLE_GALLERY_PHOTOS));
-        }
-      })
-      .catch(() => {
-        // Keep inline gallery fallback
-      });
+    const hasFullUrlGallery =
+      Array.isArray(v.galleryImages) &&
+      v.galleryImages.length > 0 &&
+      v.galleryImages.every((url) => !url.startsWith('data:image/')) &&
+      (!v.photoCount || v.galleryImages.length >= v.photoCount);
+
+    if (!hasFullUrlGallery) {
+      fetchVehicleGalleryFromFirestore(v.id)
+        .then((cloudPhotos) => {
+          if (cloudPhotos.length > 0) {
+            setGalleryImages(cloudPhotos.slice(0, MAX_VEHICLE_GALLERY_PHOTOS));
+          }
+        })
+        .catch(() => {
+          // Keep inline gallery fallback
+        });
+    }
   };
 
   const handleCopyAdminUrl = () => {
@@ -1041,12 +1303,49 @@ export function AdminPortalPage({
     setVehicleSaveError(null);
     setIsSavingVehicle(true);
 
-    const finalGallery =
+    const isUpdating = Boolean(editingVehicleId);
+    let resolvedGallery =
       galleryImages.length > 0
         ? galleryImages.slice(0, MAX_VEHICLE_GALLERY_PHOTOS)
         : [DEFAULT_FALLBACK_VEHICLE_IMAGE];
 
-    const isUpdating = Boolean(editingVehicleId);
+    let hasAnyNewUploads = photosDirty;
+
+    // If Cloudinary CDN is configured and vehicle has local Base64 images, upload them to Cloudinary before saving
+    if (
+      activeCloudinaryConfig &&
+      (!isUpdating || photosDirty) &&
+      resolvedGallery.some((img) => img.startsWith('data:image/'))
+    ) {
+      try {
+        const nextGallery: string[] = [];
+        for (const item of resolvedGallery) {
+          if (item.startsWith('data:image/')) {
+            const url = await uploadImageToCloudinary(
+              item,
+              activeCloudinaryConfig,
+              'pjs-ventures/vehicles'
+            );
+            nextGallery.push(url);
+            hasAnyNewUploads = true;
+          } else {
+            nextGallery.push(item);
+          }
+        }
+        resolvedGallery = nextGallery;
+      } catch (err) {
+        setVehicleSaveError(
+          err instanceof Error
+            ? err.message
+            : 'Could not upload vehicle photos to Cloudinary CDN.'
+        );
+        setIsSavingVehicle(false);
+        return;
+      }
+    }
+
+    const finalGallery = resolvedGallery;
+
     const existingEditingVehicle = editingVehicleId
       ? vehicles.find((v) => v.id === editingVehicleId)
       : undefined;
@@ -1092,8 +1391,11 @@ export function AdminPortalPage({
     };
 
     const vehiclePayload: Vehicle = {
-      id: editingVehicleId || `pjv-${make.toLowerCase().replace(/[^a-z0-9]/g, '')}-${Date.now()}`,
-      stockNo: stockNo.trim() || `PJV-${84500 + vehicles.length + 1}`,
+      id: sanitizeVehicleDocId(
+        editingVehicleId ||
+          `pjv-${make.toLowerCase().replace(/[^a-z0-9]/g, '')}-${Date.now()}`
+      ),
+      stockNo: stockNo.trim() || getNextUniqueStockNo(vehicles),
       make: make.trim(),
       model: model.trim(),
       trim: trim.trim(),
@@ -1143,11 +1445,26 @@ export function AdminPortalPage({
       auctionSheet: builtAuctionSheet,
     };
 
+    if (!isUpdating) {
+      const existingMatch = findMatchingExistingVehicle(vehiclePayload, vehicles);
+      if (existingMatch) {
+        setDuplicateMatchVehicle(existingMatch);
+        setVehicleSaveError(
+          `Duplicate detected: ${existingMatch.year} ${existingMatch.make} ${existingMatch.model} (${existingMatch.stockNo} · ${existingMatch.chassisCode}) is already in live stock. Click "Load Existing Vehicle to Edit" below instead of creating a duplicate card.`
+        );
+        setIsSavingVehicle(false);
+        return;
+      }
+    }
+
+    setDuplicateMatchVehicle(null);
     setAddedBanner(null);
 
     try {
       const result = isUpdating
-        ? await onUpdateVehicle(vehiclePayload)
+        ? await onUpdateVehicle(vehiclePayload, {
+            metadataOnly: !hasAnyNewUploads,
+          })
         : await onAddVehicle(vehiclePayload);
       if (!result || !result.savedToServer) {
         setVehicleSaveError(
@@ -1160,7 +1477,7 @@ export function AdminPortalPage({
       setAddedBanner(vehiclePayload);
       setSaveToast(vehiclePayload);
       resetVehicleForm();
-      setStockNo(`PJV-${84500 + vehicles.length + 2}`);
+      setStockNo(getNextUniqueStockNo([...vehicles, vehiclePayload]));
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setVehicleSaveError(
@@ -2735,6 +3052,37 @@ export function AdminPortalPage({
                     </div>
                   )}
 
+                  {/* Storage Mode Status & Live Upload Feedback */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-slate-200 text-[11px]">
+                    <span className="text-slate-700">
+                      {activeCloudinaryConfig ? (
+                        <>
+                          <strong className="text-emerald-700">Cloudinary HD CDN Active</strong> ({activeCloudinaryConfig.cloudName}) — unlimited high-res cars with minimal Firestore quota usage.
+                        </>
+                      ) : (
+                        <>
+                          <strong className="text-slate-900">Compact HD WebP Active</strong> — photos auto-optimize ~4x smaller in Firestore. Want unlimited daily uploads? Connect free Cloudinary CDN in Manage Stock.
+                        </>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('inventory');
+                        setShowCloudinarySetup(true);
+                      }}
+                      className="font-semibold text-[#B91C1C] hover:underline cursor-pointer shrink-0"
+                    >
+                      {activeCloudinaryConfig ? 'CDN Settings' : 'Connect Free Cloudinary (1 min)'}
+                    </button>
+                  </div>
+
+                  {uploadProgressText && (
+                    <div className="px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium">
+                      {uploadProgressText}
+                    </div>
+                  )}
+
                   {/* Multi-Upload and URL Adder */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
                     <div>
@@ -2742,7 +3090,7 @@ export function AdminPortalPage({
                         htmlFor="add-upload-photo"
                         className="block text-xs font-semibold text-slate-700 mb-1"
                       >
-                        Upload Multiple Local Photos (Max {MAX_VEHICLE_GALLERY_PHOTOS}) {isProcessingImages ? '(Optimizing...)' : ''}
+                        Upload Multiple Local Photos (Max {MAX_VEHICLE_GALLERY_PHOTOS}) {isProcessingImages ? '(Uploading...)' : ''}
                       </label>
                       <input
                         id="add-upload-photo"
@@ -3221,8 +3569,17 @@ export function AdminPortalPage({
                 </div>
 
                 {vehicleSaveError && (
-                  <div className="sm:col-span-2 lg:col-span-3 p-3.5 bg-red-50 border border-red-300 rounded-lg text-xs font-semibold text-[#B91C1C]">
-                    {vehicleSaveError}
+                  <div className="sm:col-span-2 lg:col-span-3 p-3.5 bg-red-50 border border-red-300 rounded-lg text-xs font-semibold text-[#B91C1C] flex flex-wrap items-center justify-between gap-3">
+                    <span>{vehicleSaveError}</span>
+                    {duplicateMatchVehicle && (
+                      <button
+                        type="button"
+                        onClick={() => startEditVehicle(duplicateMatchVehicle)}
+                        className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer shrink-0"
+                      >
+                        Load Existing Vehicle to Edit
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -3256,6 +3613,170 @@ export function AdminPortalPage({
           {/* TAB 3: MANAGE INVENTORY */}
           {activeTab === 'inventory' && (
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              {/* HD Photo Storage & Quota Saver Panel (Cloudinary Free 25GB CDN) */}
+              <div className="px-4 py-3 bg-[#F8F9FA] border-b border-slate-200 text-xs space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <ImagePlus className="w-4 h-4 text-[#B91C1C]" aria-hidden="true" />
+                      <span className="font-display font-bold text-slate-950 text-sm">
+                        {activeCloudinaryConfig
+                          ? `HD Photo CDN Connected (${activeCloudinaryConfig.cloudName})`
+                          : 'Unlimited HD Photo Storage (Free Cloudinary 25GB CDN)'}
+                      </span>
+                    </div>
+                    <p className="text-slate-600">
+                      {activeCloudinaryConfig
+                        ? 'Photos upload directly to Cloudinary HD CDN and save short URLs in Firebase — add unlimited cars without hitting daily database write limits.'
+                        : 'Compact WebP compression is active now. Connect a free Cloudinary account (25 GB free) so photos load in Full HD and use near-zero Firebase quota.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {activeCloudinaryConfig && base64VehiclesCount > 0 && (
+                      <button
+                        type="button"
+                        disabled={migratingBase64}
+                        onClick={handleMigrateBase64VehiclesToCloudinary}
+                        className="px-3 py-1.5 font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer disabled:opacity-60"
+                      >
+                        {migratingBase64
+                          ? 'Migrating...'
+                          : `Move ${base64VehiclesCount} Car(s) to Cloudinary`}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowCloudinarySetup((prev) => !prev)}
+                      className="px-3 py-1.5 font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
+                    >
+                      {showCloudinarySetup
+                        ? 'Hide Settings'
+                        : activeCloudinaryConfig
+                          ? 'Update / Disconnect'
+                          : 'Setup Free CDN'}
+                    </button>
+                  </div>
+                </div>
+
+                {migrationProgress && (
+                  <p className="font-mono text-[11px] font-semibold text-emerald-800">
+                    {migrationProgress}
+                  </p>
+                )}
+
+                {cloudinaryNotice && (
+                  <p
+                    className={`font-semibold ${
+                      cloudinaryNotice.type === 'ok'
+                        ? 'text-emerald-700'
+                        : 'text-[#B91C1C]'
+                    }`}
+                  >
+                    {cloudinaryNotice.text}
+                  </p>
+                )}
+
+                {showCloudinarySetup && (
+                  <form
+                    onSubmit={handleSaveCloudinarySettings}
+                    className="p-3.5 bg-white border border-slate-200 rounded-lg space-y-3"
+                  >
+                    <p className="text-slate-700 leading-relaxed">
+                      <strong>1-Minute Free Setup:</strong> Create a free account at{' '}
+                      <span className="font-mono font-semibold text-slate-900">cloudinary.com</span> → copy your{' '}
+                      <strong>Cloud Name</strong> → go to <em>Settings → Upload → Upload presets → Add upload preset</em> → set Signing Mode to{' '}
+                      <strong>Unsigned</strong> and paste both names below.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                      <div>
+                        <label
+                          htmlFor="cdn-cloud-name"
+                          className="block font-semibold text-slate-700 mb-1"
+                        >
+                          Cloud Name *
+                        </label>
+                        <input
+                          id="cdn-cloud-name"
+                          type="text"
+                          required
+                          value={cloudinaryCloudInput}
+                          onChange={(e) => setCloudinaryCloudInput(e.target.value)}
+                          placeholder="e.g. pjsventures"
+                          className="w-full px-3 py-1.5 text-xs font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="cdn-upload-preset"
+                          className="block font-semibold text-slate-700 mb-1"
+                        >
+                          Unsigned Upload Preset *
+                        </label>
+                        <input
+                          id="cdn-upload-preset"
+                          type="text"
+                          required
+                          value={cloudinaryPresetInput}
+                          onChange={(e) => setCloudinaryPresetInput(e.target.value)}
+                          placeholder="e.g. pjs_vehicles_unsigned"
+                          className="w-full px-3 py-1.5 text-xs font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="submit"
+                          disabled={savingCloudinary}
+                          className="px-4 py-1.5 font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer disabled:opacity-60"
+                        >
+                          {savingCloudinary ? 'Testing & Saving...' : 'Verify & Connect'}
+                        </button>
+                        {cloudMediaConfig && (
+                          <button
+                            type="button"
+                            disabled={savingCloudinary}
+                            onClick={handleDisconnectCloudinary}
+                            className="px-3 py-1.5 font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer disabled:opacity-60"
+                          >
+                            Disconnect
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </form>
+                )}
+              </div>
+
+              {cloudDuplicateCount > 0 && onPurgeDuplicateCloudDocs && (
+                <div className="px-4 py-3 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <span className="font-semibold text-amber-950">
+                    {cloudDuplicateCount} duplicate cloud vehicle record(s) are currently hidden from the storefront. Clean them permanently from the database?
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isPurgingDuplicates}
+                    onClick={async () => {
+                      setIsPurgingDuplicates(true);
+                      try {
+                        const res = await onPurgeDuplicateCloudDocs();
+                        if (res.error) {
+                          setActionToast(res.error);
+                        } else {
+                          setActionToast(
+                            `Removed ${res.deletedCount} duplicate vehicle record(s) from Firestore.`
+                          );
+                        }
+                      } finally {
+                        setIsPurgingDuplicates(false);
+                      }
+                    }}
+                    className="px-3 py-1.5 font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer disabled:opacity-60"
+                  >
+                    {isPurgingDuplicates
+                      ? 'Removing Duplicates...'
+                      : `Clean Up Duplicates (${cloudDuplicateCount})`}
+                  </button>
+                </div>
+              )}
               <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="relative w-full sm:w-72">
@@ -3484,16 +4005,19 @@ export function AdminPortalPage({
                                     : v.availability === 'New Arrival'
                                       ? 'Port Balance'
                                       : 'Ready to Ship';
-                                const res = await onUpdateVehicle({
-                                  ...v,
-                                  availability: nextAvailability,
-                                  stockLocation:
-                                    nextAvailability === 'Port Balance'
-                                      ? v.stockLocation && v.stockLocation !== 'Japan Yard'
-                                        ? v.stockLocation
-                                        : 'Port Balance (At Port)'
-                                      : 'Japan Yard',
-                                });
+                                const res = await onUpdateVehicle(
+                                  {
+                                    ...v,
+                                    availability: nextAvailability,
+                                    stockLocation:
+                                      nextAvailability === 'Port Balance'
+                                        ? v.stockLocation && v.stockLocation !== 'Japan Yard'
+                                          ? v.stockLocation
+                                          : 'Port Balance (At Port)'
+                                        : 'Japan Yard',
+                                  },
+                                  { metadataOnly: true }
+                                );
                                 if (res && !res.savedToServer) {
                                   setActionToast(
                                     res.error || 'Could not update vehicle status in cloud.'

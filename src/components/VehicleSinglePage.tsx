@@ -127,6 +127,16 @@ export function VehicleSinglePage({
     setActiveOptionInfo(null);
     setIsAuctionSheetOpen(false);
 
+    const hasFullUrlGallery =
+      Array.isArray(vehicle.galleryImages) &&
+      vehicle.galleryImages.length > 0 &&
+      vehicle.galleryImages.every((url) => !url.startsWith('data:image/')) &&
+      (!vehicle.photoCount || vehicle.galleryImages.length >= vehicle.photoCount);
+
+    if (hasFullUrlGallery) {
+      return;
+    }
+
     let cancelled = false;
     fetchVehicleGalleryFromFirestore(vehicle.id)
       .then((photos) => {
@@ -141,7 +151,7 @@ export function VehicleSinglePage({
     return () => {
       cancelled = true;
     };
-  }, [vehicle.id]);
+  }, [vehicle.id, vehicle.photoCount, vehicle.galleryImages]);
 
   useEffect(() => {
     if (!activeOptionInfo) return;

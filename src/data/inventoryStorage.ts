@@ -1,5 +1,10 @@
 import { Vehicle } from '../types/vehicle';
-import { computeTight4By3Crop, drawImageHighQuality } from '../utils/vehicleImageTools';
+import { dedupeVehicles } from '../utils/vehicleDedupe';
+import {
+  computeTight4By3Crop,
+  drawImageHighQuality,
+  encodeCanvasCompact,
+} from '../utils/vehicleImageTools';
 
 export interface InventoryRecord {
   initialized: boolean;
@@ -86,8 +91,8 @@ export async function compressImageFile(
     ctx.fillRect(0, 0, targetW, targetH);
     drawImageHighQuality(ctx, img, sx, sy, sw, sh, targetW, targetH);
 
-    const compressed = canvas.toDataURL('image/jpeg', quality);
-    if (compressed.startsWith('data:image/jpeg')) {
+    const compressed = encodeCanvasCompact(canvas, quality);
+    if (compressed) {
       return compressed;
     }
     return readFileAsDataUrl(file);
@@ -118,7 +123,7 @@ export function loadInventoryFromLocalStorage(
         return {
           initialized: true,
           updatedAt: updatedAt || 1,
-          vehicles: parsed as Vehicle[],
+          vehicles: dedupeVehicles(parsed as Vehicle[]).uniqueVehicles,
         };
       }
       if (
@@ -130,7 +135,7 @@ export function loadInventoryFromLocalStorage(
         return {
           initialized: Boolean(rec.initialized ?? true),
           updatedAt: typeof rec.updatedAt === 'number' ? rec.updatedAt : updatedAt || 1,
-          vehicles: rec.vehicles,
+          vehicles: dedupeVehicles(rec.vehicles).uniqueVehicles,
         };
       }
     }
@@ -147,7 +152,7 @@ export function loadInventoryFromLocalStorage(
         return {
           initialized: customUnits.length > 0,
           updatedAt: customUnits.length > 0 ? 1 : 0,
-          vehicles: [...customUnits, ...seedVehicles],
+          vehicles: dedupeVehicles([...customUnits, ...seedVehicles]).uniqueVehicles,
         };
       }
     }

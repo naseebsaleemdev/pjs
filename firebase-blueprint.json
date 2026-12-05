@@ -107,6 +107,18 @@
       },
       "required": ["initialized", "updatedAt"]
     },
+    "MediaSettings": {
+      "title": "MediaSettings",
+      "description": "Optional external CDN image upload settings (Cloudinary unsigned preset) configured by admins so vehicle photos store fast CDN URLs instead of Firestore blobs.",
+      "type": "object",
+      "properties": {
+        "provider": { "type": "string", "enum": ["cloudinary"] },
+        "cloudName": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "uploadPreset": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["provider", "cloudName", "uploadPreset", "updatedAt"]
+    },
     "PortalQuery": {
       "title": "PortalQuery",
       "description": "Buyer proforma inquiry, auction order request, contact form, or WhatsApp lead.",
@@ -283,6 +295,10 @@
     "/portal_settings/{settingId}": {
       "schema": { "$ref": "#/entities/PortalSettings" },
       "description": "Inventory initialization status flag document (doc ID: inventory)."
+    },
+    "/media_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/MediaSettings" },
+      "description": "Admin-managed CDN media upload configuration (doc ID: cloudinary)."
     },
     "/queries/{queryId}": {
       "schema": { "$ref": "#/entities/PortalQuery" },
