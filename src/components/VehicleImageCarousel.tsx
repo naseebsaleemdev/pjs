@@ -182,20 +182,34 @@ export function VehicleImageCarousel({
 
           {/* Bottom Carousel Dot Indicators */}
           <div className="absolute bottom-2.5 left-2.5 z-10 flex items-center gap-1 px-1.5 py-1 rounded bg-slate-950/55 backdrop-blur-xs">
-            {Array.from({ length: displayCount }).map((_, idx) => {
-              const active = idx === safeIndex;
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={(e) => handleDotClick(idx, e)}
-                  aria-label={`View photo ${idx + 1} of ${displayCount}`}
-                  className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                    active ? 'w-3.5 bg-white' : 'w-1.5 bg-white/50 hover:bg-white/80'
-                  }`}
-                />
-              );
-            })}
+            {(() => {
+              const dotCount = Math.min(displayCount, 8);
+              const activeDot =
+                displayCount <= 8
+                  ? safeIndex
+                  : Math.min(
+                      dotCount - 1,
+                      Math.floor((safeIndex / Math.max(1, displayCount - 1)) * (dotCount - 1))
+                    );
+              return Array.from({ length: dotCount }).map((_, idx) => {
+                const active = idx === activeDot;
+                const targetPhotoIdx =
+                  displayCount <= 8
+                    ? idx
+                    : Math.round((idx / Math.max(1, dotCount - 1)) * (displayCount - 1));
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={(e) => handleDotClick(targetPhotoIdx, e)}
+                    aria-label={`View photo ${targetPhotoIdx + 1} of ${displayCount}`}
+                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                      active ? 'w-3.5 bg-white' : 'w-1.5 bg-white/50 hover:bg-white/80'
+                    }`}
+                  />
+                );
+              });
+            })()}
           </div>
         </>
       )}

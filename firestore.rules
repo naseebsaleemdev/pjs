@@ -331,7 +331,7 @@ service cloud.firestore {
           'portBalancePort', 'portArrivalDate', 'vesselName', 'trackingStage',
           'portShippingMethod', 'depositUsd', 'portBalanceUsd', 'fobUsd', 'discountPct',
           'm3Volume', 'imageUrl', 'galleryImages', 'photoCount', 'inspectionAgency',
-          'features', 'inspectorNote', 'availability', 'updatedAt'
+          'features', 'inspectorNote', 'availability', 'auctionSheet', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(vehicleId);
 

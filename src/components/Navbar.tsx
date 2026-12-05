@@ -176,9 +176,16 @@ export function Navbar({
             <button
               type="button"
               onClick={() => onNavigate({ name: 'home' })}
-              className="font-display text-xl font-extrabold tracking-tight text-slate-950 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B91C1C]"
+              className="inline-flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B91C1C]"
             >
-              Pjs Venture
+              <img
+                src="/assets/aistudio/921360378_1135723469351926_94714518016041687_n_250c0e03.jpg"
+                alt="PJS Ventures logo"
+                className="h-11 w-11 sm:h-12 sm:w-12 object-contain shrink-0"
+              />
+              <span className="font-display text-lg sm:text-xl font-extrabold tracking-tight text-slate-950">
+                PJS Ventures
+              </span>
             </button>
           </div>
 
@@ -296,13 +303,22 @@ export function Navbar({
         >
           {/* Sidebar Header */}
           <div className="px-4 py-4 bg-[#0F172A] text-white flex items-center justify-between shrink-0">
-            <div>
-              <p className="font-display text-base font-extrabold tracking-tight">
-                Pjs Venture
-              </p>
-              <p className="text-[11px] text-slate-300">
-                Direct Japan Export Portal
-              </p>
+            <div className="flex items-center gap-2.5">
+              <div className="h-10 w-10 rounded-lg bg-white p-0.5 flex items-center justify-center shrink-0">
+                <img
+                  src="/assets/aistudio/921360378_1135723469351926_94714518016041687_n_250c0e03.jpg"
+                  alt="PJS Ventures logo"
+                  className="h-full w-full object-contain"
+                />
+              </div>
+              <div>
+                <p className="font-display text-base font-extrabold tracking-tight">
+                  PJS Ventures
+                </p>
+                <p className="text-[11px] text-slate-300">
+                  Direct Japan Export Portal
+                </p>
+              </div>
             </div>
             <button
               type="button"

@@ -366,58 +366,67 @@ export function Footer({ onNavigate }: FooterProps) {
       {/* Bottom Legal & Back to Top Bar */}
       <div className="border-t border-slate-200 bg-[#FAFAFA]">
         <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-7 flex flex-col md:flex-row md:items-end justify-between gap-6">
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-600">
-              <button
-                type="button"
-                onClick={() => onNavigate({ name: 'page', slug: 'terms' })}
-                className="hover:text-slate-950 hover:underline cursor-pointer"
-              >
-                Terms of Use
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate({ name: 'page', slug: 'privacy' })}
-                className="hover:text-slate-950 hover:underline cursor-pointer"
-              >
-                Privacy Policy
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate({ name: 'page', slug: 'claims-policy' })}
-                className="hover:text-slate-950 hover:underline cursor-pointer"
-              >
-                Claims Policy
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate({ name: 'page', slug: 'anti-social-policy' })}
-                className="hover:text-slate-950 hover:underline cursor-pointer"
-              >
-                Basic policy against Anti-Social Forces
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate({ name: 'page', slug: 'security-export-control' })}
-                className="hover:text-slate-950 hover:underline cursor-pointer"
-              >
-                Security export control
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate({ name: 'page', slug: 'sitemap' })}
-                className="hover:text-slate-950 hover:underline cursor-pointer"
-              >
-                Sitemap
-              </button>
+          <div className="flex items-start gap-3.5">
+            <div className="h-12 w-12 rounded-lg bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0">
+              <img
+                src="/assets/aistudio/921360378_1135723469351926_94714518016041687_n_250c0e03.jpg"
+                alt="PJS Ventures logo"
+                className="h-full w-full object-contain"
+              />
             </div>
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-600">
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ name: 'page', slug: 'terms' })}
+                  className="hover:text-slate-950 hover:underline cursor-pointer"
+                >
+                  Terms of Use
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ name: 'page', slug: 'privacy' })}
+                  className="hover:text-slate-950 hover:underline cursor-pointer"
+                >
+                  Privacy Policy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ name: 'page', slug: 'claims-policy' })}
+                  className="hover:text-slate-950 hover:underline cursor-pointer"
+                >
+                  Claims Policy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ name: 'page', slug: 'anti-social-policy' })}
+                  className="hover:text-slate-950 hover:underline cursor-pointer"
+                >
+                  Basic policy against Anti-Social Forces
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ name: 'page', slug: 'security-export-control' })}
+                  className="hover:text-slate-950 hover:underline cursor-pointer"
+                >
+                  Security export control
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ name: 'page', slug: 'sitemap' })}
+                  className="hover:text-slate-950 hover:underline cursor-pointer"
+                >
+                  Sitemap
+                </button>
+              </div>
 
-            <p className="text-[11px] text-slate-500">
-              All exports comply with JUMVEA inspection standards and the Pjs Venture Privacy Policy and Terms of Service.
-            </p>
-            <p className="text-[11px] text-slate-600">
-              © {new Date().getFullYear()} Pjs Venture CO., LTD. All Right Reserved
-            </p>
+              <p className="text-[11px] text-slate-500">
+                All exports comply with JUMVEA inspection standards and the PJS Ventures Privacy Policy and Terms of Service.
+              </p>
+              <p className="text-[11px] text-slate-600">
+                © {new Date().getFullYear()} PJS Ventures CO., LTD. All Right Reserved
+              </p>
+            </div>
           </div>
 
           <button

@@ -585,12 +585,23 @@ export async function saveVehicleToFirestore(vehicle: Vehicle): Promise<void> {
       860,
       180000
     );
-    const compressedPhotos = await Promise.all(
-      rawGallery.map((img) => fitImageDataUrl(img, 1200, 420000))
-    );
-    const carouselCandidates = await Promise.all(
-      rawGallery.map((img) => fitImageDataUrl(img, 520, 36000))
-    );
+
+    const compressedPhotos: string[] = [];
+    for (let i = 0; i < rawGallery.length; i += 4) {
+      const batch = await Promise.all(
+        rawGallery.slice(i, i + 4).map((img) => fitImageDataUrl(img, 1200, 420000))
+      );
+      compressedPhotos.push(...batch);
+    }
+
+    const carouselCandidates: string[] = [];
+    const inlineSlice = rawGallery.slice(0, 12);
+    for (let i = 0; i < inlineSlice.length; i += 4) {
+      const batch = await Promise.all(
+        inlineSlice.slice(i, i + 4).map((img) => fitImageDataUrl(img, 520, 36000))
+      );
+      carouselCandidates.push(...batch);
+    }
 
     const inlineCarouselGallery: string[] = [];
     let accumulatedCarouselChars = 0;

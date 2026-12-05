@@ -532,7 +532,7 @@ export function VehicleSinglePage({
             </div>
 
             {gallery.length > 1 && (
-              <div className="p-3 bg-[#F8F9FA] border-t border-slate-200 grid grid-cols-5 sm:grid-cols-6 md:grid-cols-8 gap-2">
+              <div className="p-3 bg-[#F8F9FA] border-t border-slate-200 grid grid-cols-5 sm:grid-cols-6 md:grid-cols-8 gap-2 max-h-[240px] overflow-y-auto">
                 {gallery.map((url, idx) => (
                   <button
                     key={`${url}-${idx}`}

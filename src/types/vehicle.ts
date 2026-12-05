@@ -176,7 +176,7 @@ export interface ChassisInspectionReport {
   };
 }
 
-export const MAX_VEHICLE_GALLERY_PHOTOS = 10;
+export const MAX_VEHICLE_GALLERY_PHOTOS = 30;
 
 export type StockLocationType = 'Japan Yard' | 'Port Balance (At Port)' | 'Port Balance (In Transit)';
 

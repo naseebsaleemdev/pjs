@@ -724,9 +724,13 @@ export function AdminPortalPage({
     setIsProcessingImages(true);
     setVehicleSaveError(null);
     try {
-      const compressedUrls = await Promise.all(
-        selectedFiles.map((file) => compressImageFile(file))
-      );
+      const compressedUrls: string[] = [];
+      for (let i = 0; i < selectedFiles.length; i += 4) {
+        const chunk = await Promise.all(
+          selectedFiles.slice(i, i + 4).map((file) => compressImageFile(file))
+        );
+        compressedUrls.push(...chunk);
+      }
       setGalleryImages((prev) =>
         [...prev, ...compressedUrls].slice(0, MAX_VEHICLE_GALLERY_PHOTOS)
       );
@@ -1195,11 +1199,18 @@ export function AdminPortalPage({
     return (
       <div className="max-w-lg mx-auto px-4 py-12">
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
-          <div className="bg-[#0F172A] text-white px-6 py-5 flex items-center gap-3">
-            <Lock className="w-5 h-5 text-[#B91C1C] shrink-0" aria-hidden="true" />
+          <div className="bg-[#0F172A] text-white px-6 py-5 flex items-center gap-3.5">
+            <div className="h-11 w-11 rounded-lg bg-white p-0.5 flex items-center justify-center shrink-0">
+              <img
+                src="/assets/aistudio/921360378_1135723469351926_94714518016041687_n_250c0e03.jpg"
+                alt="PJS Ventures logo"
+                className="h-full w-full object-contain"
+              />
+            </div>
             <div>
-              <p className="font-mono text-[11px] text-slate-300">
-                Pjs Venture Staff Portal · /staff-portal
+              <p className="font-mono text-[11px] text-slate-300 flex items-center gap-1.5">
+                <Lock className="w-3 h-3 text-[#B91C1C] shrink-0" aria-hidden="true" />
+                <span>PJS Ventures Staff Portal · /staff-portal</span>
               </p>
               <h1 className="font-display text-lg font-bold">
                 {firebaseUser && !isFirebaseAdmin
@@ -1466,28 +1477,37 @@ export function AdminPortalPage({
 
       {/* Admin Breadcrumb & Top Bar */}
       <div className="bg-white border border-slate-200 rounded-xl px-5 py-4 flex flex-wrap items-center justify-between gap-4 mb-6">
-        <div>
-          <p className="font-mono text-xs text-slate-500">
-            Private Staff URL: <strong className="text-slate-800">/staff-portal</strong> ·{' '}
-            {activeTab === 'queries'
-              ? 'Form Queries Inbox'
-              : activeTab === 'add-car'
-                ? 'Add New Vehicle'
-                : activeTab === 'inventory'
-                  ? 'Manage Stock'
-                  : activeTab === 'blog-posts'
-                    ? 'WordPress-Style Blog Manager'
-                    : 'Staff User Details'}
-          </p>
-          <h1 className="font-display text-xl font-bold text-slate-950 mt-0.5">
-            Pjs Venture Export Operations Console
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Signed in as <strong className="text-slate-800">{currentUser.fullName}</strong> ({currentUser.email}) ·{' '}
-            <span className={cloudInitialized ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
-              {cloudInitialized ? 'Cloud Live Sync Active' : 'Cloud Sync Pending'}
-            </span>
-          </p>
+        <div className="flex items-center gap-3.5">
+          <div className="h-12 w-12 rounded-lg bg-white border border-slate-200 p-0.5 flex items-center justify-center shrink-0">
+            <img
+              src="/assets/aistudio/921360378_1135723469351926_94714518016041687_n_250c0e03.jpg"
+              alt="PJS Ventures logo"
+              className="h-full w-full object-contain"
+            />
+          </div>
+          <div>
+            <p className="font-mono text-xs text-slate-500">
+              Private Staff URL: <strong className="text-slate-800">/staff-portal</strong> ·{' '}
+              {activeTab === 'queries'
+                ? 'Form Queries Inbox'
+                : activeTab === 'add-car'
+                  ? 'Add New Vehicle'
+                  : activeTab === 'inventory'
+                    ? 'Manage Stock'
+                    : activeTab === 'blog-posts'
+                      ? 'WordPress-Style Blog Manager'
+                      : 'Staff User Details'}
+            </p>
+            <h1 className="font-display text-xl font-bold text-slate-950 mt-0.5">
+              PJS Ventures Export Operations Console
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Signed in as <strong className="text-slate-800">{currentUser.fullName}</strong> ({currentUser.email}) ·{' '}
+              <span className={cloudInitialized ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
+                {cloudInitialized ? 'Cloud Live Sync Active' : 'Cloud Sync Pending'}
+              </span>
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -2649,7 +2669,7 @@ export function AdminPortalPage({
 
                   {/* Gallery Thumbnail Strip */}
                   {galleryImages.length > 0 && (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3 max-h-[420px] overflow-y-auto pr-1">
                       {galleryImages.map((img, idx) => (
                         <div
                           key={`${img.slice(0, 32)}-${idx}`}
