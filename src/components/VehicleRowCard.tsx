@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import {
   Anchor,
   Calendar,
+  Camera,
   Car,
   Check,
   ChevronLeft,
@@ -225,6 +226,7 @@ export function VehicleRowCard({
   const [activeIndex, setActiveIndex] = useState(0);
   const [imgErrorMap, setImgErrorMap] = useState<Record<number, boolean>>({});
   const fetchedOnceRef = useRef(false);
+  const mediaColumnRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setFetchedPhotos(null);
@@ -242,7 +244,8 @@ export function VehicleRowCard({
     photos.length,
     Math.min(MAX_VEHICLE_GALLERY_PHOTOS, vehicle.photoCount ?? photos.length)
   );
-  const hasMultiple = totalCount > 1;
+  const displayCount = fetchedPhotos?.length || totalCount;
+  const hasMultiple = displayCount > 1;
   const safeIndex = activeIndex < photos.length ? activeIndex : 0;
   const rawActiveUrl =
     !fetchedPhotos && safeIndex === 0 && vehicle.imageUrl
@@ -253,6 +256,55 @@ export function VehicleRowCard({
   const hasLowResInlinePhotos = inlinePhotos.some(
     (url) => url.startsWith('data:image/') && url.length < 48000
   );
+  const needsBackgroundGalleryLoad =
+    !fetchedPhotos && (photos.length < totalCount || hasLowResInlinePhotos);
+
+  useEffect(() => {
+    if (!needsBackgroundGalleryLoad || fetchedOnceRef.current || !vehicle.id) {
+      return;
+    }
+
+    let cancelled = false;
+    const triggerFetch = () => {
+      if (cancelled || fetchedOnceRef.current) return;
+      fetchedOnceRef.current = true;
+      void fetchVehicleGallery(vehicle.id)
+        .then((cloudPhotos) => {
+          if (!cancelled && cloudPhotos.length > 0) {
+            setFetchedPhotos(cloudPhotos.slice(0, MAX_VEHICLE_GALLERY_PHOTOS));
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            fetchedOnceRef.current = false;
+          }
+        });
+    };
+
+    const el = mediaColumnRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      triggerFetch();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          triggerFetch();
+        }
+      },
+      { rootMargin: '250px' }
+    );
+    observer.observe(el);
+
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+    };
+  }, [needsBackgroundGalleryLoad, vehicle.id]);
 
   const ensureSubcollectionLoaded = async (targetIdx: number) => {
     if (
@@ -273,7 +325,7 @@ export function VehicleRowCard({
         return;
       }
     } catch {
-      // Fallback to inline photos
+      fetchedOnceRef.current = false;
     }
     setActiveIndex(targetIdx % Math.max(1, photos.length));
   };
@@ -328,14 +380,21 @@ export function VehicleRowCard({
   );
   const whatsappUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${waText}`;
 
-  // Build up to 4 thumbnail slots matching the reference card layout
-  const thumbPhotos = photos.slice(0, 4);
-  const showMoreOverlayOnFourth = totalCount >= 4 || thumbPhotos.length >= 4;
+  const firstThreeThumbs = photos.slice(0, 3);
+  const fourthPreviewUrl =
+    (safeIndex >= 3 ? photos[safeIndex] : photos[3]) ||
+    photos[photos.length - 1] ||
+    vehicle.imageUrl;
+  const remainingMoreCount = Math.max(1, displayCount - 3);
+  const showFourthAsDirectThumb = displayCount === 4 && photos.length >= 4;
 
   return (
     <article className="group bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col md:flex-row hover:border-slate-300 hover:shadow-sm transition-all duration-150">
       {/* Left Column: Main Image + 4-Thumbnail Strip */}
-      <div className="w-full md:w-[286px] lg:w-[306px] shrink-0 p-2.5 flex flex-col">
+      <div
+        ref={mediaColumnRef}
+        className="w-full md:w-[286px] lg:w-[306px] shrink-0 p-2.5 flex flex-col"
+      >
         <div className="relative aspect-[4/3] md:aspect-auto md:flex-1 md:min-h-[205px] w-full rounded-md overflow-hidden bg-slate-100 select-none">
           <button
             type="button"
@@ -387,35 +446,20 @@ export function VehicleRowCard({
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
+              <span className="pointer-events-none absolute bottom-2 right-2 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-950/75 text-white font-mono text-[11px] tabular-nums">
+                <Camera className="w-3 h-3" aria-hidden="true" />
+                <span>
+                  {safeIndex + 1}/{displayCount}
+                </span>
+              </span>
             </>
           )}
         </div>
 
         {/* 4-Thumbnail Strip Below Main Image */}
         <div className="mt-1.5 grid grid-cols-4 gap-1.5">
-          {thumbPhotos.map((thumbUrl, idx) => {
-            const isFourthMore = idx === 3 && showMoreOverlayOnFourth;
-            const isActive = idx === safeIndex && !isFourthMore;
-
-            if (isFourthMore) {
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => onInspect(vehicle)}
-                  className="relative aspect-[4/3] rounded overflow-hidden border border-slate-200 cursor-pointer group/more"
-                >
-                  <CleanThumbImage
-                    src={thumbUrl}
-                    alt={`View all photos of ${vehicle.make} ${vehicle.model}`}
-                  />
-                  <span className="absolute inset-0 bg-slate-950/55 group-hover/more:bg-slate-950/70 transition-colors flex items-center justify-center text-[11px] font-bold text-white">
-                    More
-                  </span>
-                </button>
-              );
-            }
-
+          {firstThreeThumbs.map((thumbUrl, idx) => {
+            const isActive = idx === safeIndex;
             return (
               <button
                 key={idx}
@@ -436,18 +480,48 @@ export function VehicleRowCard({
             );
           })}
 
-          {!showMoreOverlayOnFourth && (
+          {showFourthAsDirectThumb ? (
+            <button
+              type="button"
+              onClick={() => handleThumbClick(3)}
+              aria-label="Show photo 4"
+              className={`relative aspect-[4/3] rounded overflow-hidden cursor-pointer transition-all ${
+                safeIndex === 3
+                  ? 'border-2 border-[#D91B24]'
+                  : 'border border-slate-200 hover:border-slate-400'
+              }`}
+            >
+              <CleanThumbImage
+                src={photos[3]}
+                alt={`${vehicle.make} ${vehicle.model} thumbnail 4`}
+              />
+            </button>
+          ) : (
             <button
               type="button"
               onClick={() => onInspect(vehicle)}
-              className="relative aspect-[4/3] rounded overflow-hidden border border-slate-200 cursor-pointer group/more"
+              aria-label={`View all ${displayCount} photos of ${vehicle.make} ${vehicle.model}`}
+              className={`relative aspect-[4/3] rounded overflow-hidden cursor-pointer group/more ${
+                safeIndex >= 3
+                  ? 'border-2 border-[#D91B24]'
+                  : 'border border-slate-200 hover:border-slate-400'
+              }`}
             >
               <CleanThumbImage
-                src={vehicle.imageUrl}
-                alt={`View full details of ${vehicle.make} ${vehicle.model}`}
+                src={fourthPreviewUrl}
+                alt={`View all ${displayCount} photos of ${vehicle.make} ${vehicle.model}`}
               />
-              <span className="absolute inset-0 bg-slate-950/55 group-hover/more:bg-slate-950/70 transition-colors flex items-center justify-center text-[11px] font-bold text-white">
-                More
+              <span className="absolute inset-0 bg-slate-950/55 group-hover/more:bg-slate-950/70 transition-colors flex flex-col items-center justify-center leading-tight text-white font-bold">
+                {displayCount > 4 ? (
+                  <>
+                    <span className="text-xs font-mono tabular-nums">
+                      +{remainingMoreCount}
+                    </span>
+                    <span className="text-[10px] font-medium">Photos</span>
+                  </>
+                ) : (
+                  <span className="text-[11px]">More</span>
+                )}
               </span>
             </button>
           )}

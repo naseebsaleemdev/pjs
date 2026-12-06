@@ -1480,14 +1480,29 @@ export function getActiveAdminUid(): string | null {
   return auth.currentUser?.uid || null;
 }
 
+const inFlightGalleryFetches = new Map<string, Promise<string[]>>();
+
 export async function fetchVehicleGallery(vehicleId: string): Promise<string[]> {
-  const { isPostgresActive, pgClientFetchVehiclePhotos } = await import(
-    './postgresClient'
-  );
-  if (isPostgresActive()) {
-    return pgClientFetchVehiclePhotos(vehicleId);
-  }
-  return fetchVehicleGalleryFromFirestore(vehicleId);
+  if (!vehicleId) return [];
+  const existing = inFlightGalleryFetches.get(vehicleId);
+  if (existing) return existing;
+
+  const task = (async () => {
+    try {
+      const { isPostgresActive, pgClientFetchVehiclePhotos } = await import(
+        './postgresClient'
+      );
+      if (isPostgresActive()) {
+        return await pgClientFetchVehiclePhotos(vehicleId);
+      }
+      return await fetchVehicleGalleryFromFirestore(vehicleId);
+    } finally {
+      inFlightGalleryFetches.delete(vehicleId);
+    }
+  })();
+
+  inFlightGalleryFetches.set(vehicleId, task);
+  return task;
 }
 
 export async function fetchLegacyFirestoreInventoryOnce(): Promise<{

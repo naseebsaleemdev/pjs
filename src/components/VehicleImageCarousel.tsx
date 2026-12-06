@@ -35,6 +35,7 @@ export function VehicleImageCarousel({
   const [imgErrorMap, setImgErrorMap] = useState<Record<number, boolean>>({});
   const fetchedOnceRef = useRef(false);
   const touchStartXRef = useRef<number | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setFetchedPhotos(null);
@@ -64,6 +65,55 @@ export function VehicleImageCarousel({
   const hasLowResInlinePhotos = inlinePhotos.some(
     (url) => url.startsWith('data:image/') && url.length < 48000
   );
+  const needsBackgroundGalleryLoad =
+    !fetchedPhotos && (photos.length < totalCount || hasLowResInlinePhotos);
+
+  useEffect(() => {
+    if (!needsBackgroundGalleryLoad || fetchedOnceRef.current || !vehicle.id) {
+      return;
+    }
+
+    let cancelled = false;
+    const triggerFetch = () => {
+      if (cancelled || fetchedOnceRef.current) return;
+      fetchedOnceRef.current = true;
+      void fetchVehicleGallery(vehicle.id)
+        .then((cloudPhotos) => {
+          if (!cancelled && cloudPhotos.length > 0) {
+            setFetchedPhotos(cloudPhotos.slice(0, MAX_VEHICLE_GALLERY_PHOTOS));
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            fetchedOnceRef.current = false;
+          }
+        });
+    };
+
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      triggerFetch();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          triggerFetch();
+        }
+      },
+      { rootMargin: '250px' }
+    );
+    observer.observe(el);
+
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+    };
+  }, [needsBackgroundGalleryLoad, vehicle.id]);
 
   const ensureSubcollectionLoaded = async (targetIdx: number) => {
     if (
@@ -84,7 +134,7 @@ export function VehicleImageCarousel({
         return;
       }
     } catch {
-      // Fallback to inline photos
+      fetchedOnceRef.current = false;
     }
     setActiveIndex(targetIdx % Math.max(1, photos.length));
   };
@@ -129,6 +179,7 @@ export function VehicleImageCarousel({
 
   return (
     <div
+      ref={containerRef}
       className={`relative bg-slate-100 overflow-hidden select-none ${containerClassName}`}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
