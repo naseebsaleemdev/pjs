@@ -512,6 +512,7 @@ export async function handleAdminRequest(
         }
         const saved = await pgUpsertVehicle(vehicle, {
           metadataOnly: body.metadataOnly === true,
+          stageGallery: body.stageGallery === true,
         });
         sendJson(res, 200, { ok: true, vehicle: saved });
         return;
@@ -607,8 +608,19 @@ export async function handleAdminRequest(
           const body = await readJsonBody(req);
           const photos = Array.isArray(body.photos) ? body.photos.map(String) : [];
           const append = body.append === true;
-          const savedPhotos = await pgUpdateVehicleGallery(vehicleId, photos, append);
-          sendJson(res, 200, { ok: true, count: savedPhotos.length });
+          const stage = body.stage === true;
+          const commit = body.commit === true;
+          const result = await pgUpdateVehicleGallery(vehicleId, photos, {
+            append,
+            stage,
+            commit,
+          });
+          sendJson(res, 200, {
+            ok: true,
+            count: result.gallery.length,
+            pendingCount: result.pendingCount,
+            ...(result.vehicle ? { vehicle: result.vehicle } : {}),
+          });
           return;
         }
       }

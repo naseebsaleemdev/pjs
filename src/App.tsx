@@ -1281,10 +1281,30 @@ export default function App() {
     updated: Vehicle,
     options?: { metadataOnly?: boolean }
   ): Promise<PersistResult> => {
-    const normalizedVehicle: Vehicle = {
-      ...updated,
-      id: sanitizeVehicleDocId(updated.id),
-    };
+    const normalizedId = sanitizeVehicleDocId(updated.id);
+    const existingCurrent = vehiclesRef.current.find(
+      (v) => v.id === normalizedId || v.id === updated.id
+    );
+    const normalizedVehicle: Vehicle =
+      options?.metadataOnly &&
+      existingCurrent &&
+      ((existingCurrent.galleryImages?.length || 0) >
+        (updated.galleryImages?.length || 0) ||
+        (existingCurrent.photoCount || 0) > (updated.photoCount || 0))
+        ? {
+            ...updated,
+            id: normalizedId,
+            imageUrl: existingCurrent.imageUrl || updated.imageUrl,
+            galleryImages: existingCurrent.galleryImages,
+            photoCount:
+              existingCurrent.photoCount ??
+              existingCurrent.galleryImages?.length ??
+              updated.photoCount,
+          }
+        : {
+            ...updated,
+            id: normalizedId,
+          };
     return persistNextVehicles(
       (prev) =>
         dedupeVehicles(

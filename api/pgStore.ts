@@ -71,9 +71,14 @@ export async function ensurePgSchema(): Promise<void> {
           stock_no TEXT NOT NULL,
           data JSONB NOT NULL,
           gallery JSONB NOT NULL DEFAULT '[]'::jsonb,
+          pending_gallery JSONB,
           sort_ts BIGINT NOT NULL DEFAULT 0,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+      `);
+      await pool.query(`
+        ALTER TABLE pg_vehicles
+        ADD COLUMN IF NOT EXISTS pending_gallery JSONB;
       `);
       await pool.query(`
         CREATE TABLE IF NOT EXISTS pg_portal_settings (
@@ -149,14 +154,23 @@ function extractSortTs(id: string): number {
   return Number.isFinite(num) && num > 0 ? Math.round(num) : Date.now();
 }
 
+function stripInternalVehicleFields(
+  rawVehicle: Record<string, unknown>
+): Record<string, unknown> {
+  const copy = { ...rawVehicle };
+  delete copy._staging;
+  return copy;
+}
+
 function buildCompactVehicleForList(
   rawVehicle: Record<string, unknown>,
   safeId: string,
   fullGallery: string[]
 ): Record<string, unknown> {
+  const cleanedVehicle = stripInternalVehicleFields(rawVehicle);
   const cover =
     fullGallery[0] ||
-    (typeof rawVehicle.imageUrl === 'string' ? rawVehicle.imageUrl : '') ||
+    (typeof cleanedVehicle.imageUrl === 'string' ? cleanedVehicle.imageUrl : '') ||
     '';
   const allLightUrls =
     fullGallery.length > 0 &&
@@ -166,7 +180,7 @@ function buildCompactVehicleForList(
   const listGallery = allLightUrls ? fullGallery : fullGallery.slice(0, 3);
 
   return {
-    ...rawVehicle,
+    ...cleanedVehicle,
     id: safeId,
     imageUrl: cover,
     galleryImages: listGallery,
@@ -188,6 +202,7 @@ export async function pgGetInventorySnapshot(): Promise<{
     pool.query(
       `SELECT id, data, EXTRACT(EPOCH FROM updated_at) * 1000 AS ts_ms
        FROM pg_vehicles
+       WHERE COALESCE((data->>'_staging')::boolean, false) = false
        ORDER BY sort_ts DESC, updated_at DESC`
     ),
   ]);
@@ -221,15 +236,16 @@ export async function pgGetVehiclePhotos(vehicleId: string): Promise<string[]> {
 
 export async function pgUpsertVehicle(
   vehicle: Record<string, unknown>,
-  options?: { metadataOnly?: boolean }
+  options?: { metadataOnly?: boolean; stageGallery?: boolean }
 ): Promise<Record<string, unknown>> {
   await ensurePgSchema();
   const pool = getPgPool();
-  const safeId = sanitizePgId(String(vehicle.id || `pjv-${Date.now()}`));
-  const stockNo = String(vehicle.stockNo || 'PJV-UNIT').trim().slice(0, 40);
+  const cleanVehicle = stripInternalVehicleFields(vehicle);
+  const safeId = sanitizePgId(String(cleanVehicle.id || `pjv-${Date.now()}`));
+  const stockNo = String(cleanVehicle.stockNo || 'PJV-UNIT').trim().slice(0, 40);
   const sortTs = extractSortTs(safeId);
 
-  if (options?.metadataOnly) {
+  if (options?.metadataOnly || options?.stageGallery) {
     const existingRes = await pool.query(
       `SELECT data, gallery FROM pg_vehicles WHERE id = $1 LIMIT 1`,
       [safeId]
@@ -240,40 +256,82 @@ export async function pgUpsertVehicle(
         ? existingGalleryRaw.map(String).filter(Boolean)
         : [];
       const existingData = existingRes.rows[0].data as Record<string, unknown>;
-      const merged = buildCompactVehicleForList(
+      const preserveStagingFlag =
+        existingData._staging === true && existingGallery.length === 0;
+      const mergedCompact = buildCompactVehicleForList(
         {
-          ...vehicle,
-          imageUrl: existingData.imageUrl || vehicle.imageUrl || '',
+          ...cleanVehicle,
+          imageUrl: existingData.imageUrl || cleanVehicle.imageUrl || '',
         },
         safeId,
         existingGallery
       );
+      const nextData = preserveStagingFlag
+        ? { ...mergedCompact, _staging: true }
+        : mergedCompact;
+
+      if (options?.stageGallery) {
+        await pool.query(
+          `UPDATE pg_vehicles
+           SET stock_no = $2,
+               data = $3::jsonb,
+               pending_gallery = '[]'::jsonb,
+               updated_at = NOW()
+           WHERE id = $1`,
+          [safeId, stockNo, JSON.stringify(nextData)]
+        );
+      } else {
+        await pool.query(
+          `UPDATE pg_vehicles
+           SET stock_no = $2, data = $3::jsonb, updated_at = NOW()
+           WHERE id = $1`,
+          [safeId, stockNo, JSON.stringify(nextData)]
+        );
+        await pgMarkInventoryInitialized();
+      }
+      return { ...mergedCompact, galleryImages: existingGallery };
+    }
+
+    if (options?.stageGallery) {
+      // Brand new vehicle with chunked photo upload: hold in staging until final chunk commits atomically
+      const stagedData = {
+        ...cleanVehicle,
+        id: safeId,
+        imageUrl: '',
+        galleryImages: [],
+        photoCount: 0,
+        _staging: true,
+      };
       await pool.query(
-        `UPDATE pg_vehicles
-         SET stock_no = $2, data = $3::jsonb, updated_at = NOW()
-         WHERE id = $1`,
-        [safeId, stockNo, JSON.stringify(merged)]
+        `INSERT INTO pg_vehicles (id, stock_no, data, gallery, pending_gallery, sort_ts, updated_at)
+         VALUES ($1, $2, $3::jsonb, '[]'::jsonb, '[]'::jsonb, $4, NOW())
+         ON CONFLICT (id) DO UPDATE SET
+           stock_no = EXCLUDED.stock_no,
+           data = EXCLUDED.data,
+           pending_gallery = '[]'::jsonb,
+           updated_at = NOW()`,
+        [safeId, stockNo, JSON.stringify(stagedData), sortTs]
       );
-      await pgMarkInventoryInitialized();
-      return { ...merged, galleryImages: existingGallery };
+      return { ...cleanVehicle, id: safeId };
     }
   }
 
-  const rawGallery = Array.isArray(vehicle.galleryImages)
-    ? vehicle.galleryImages.map(String).filter(Boolean).slice(0, 30)
-    : typeof vehicle.imageUrl === 'string' && vehicle.imageUrl
-      ? [vehicle.imageUrl]
+  const rawGallery = Array.isArray(cleanVehicle.galleryImages)
+    ? cleanVehicle.galleryImages.map(String).filter(Boolean).slice(0, 30)
+    : typeof cleanVehicle.imageUrl === 'string' && cleanVehicle.imageUrl
+      ? [cleanVehicle.imageUrl]
       : [];
 
-  const compactData = buildCompactVehicleForList(vehicle, safeId, rawGallery);
+  const compactData = buildCompactVehicleForList(cleanVehicle, safeId, rawGallery);
 
   await pool.query(
-    `INSERT INTO pg_vehicles (id, stock_no, data, gallery, sort_ts, updated_at)
-     VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, NOW())
+    `INSERT INTO pg_vehicles (id, stock_no, data, gallery, pending_gallery, sort_ts, updated_at)
+     VALUES ($1, $2, $3::jsonb, $4::jsonb, NULL, $5, NOW())
      ON CONFLICT (id) DO UPDATE SET
        stock_no = EXCLUDED.stock_no,
        data = EXCLUDED.data,
        gallery = EXCLUDED.gallery,
+       pending_gallery = NULL,
        updated_at = NOW()`,
     [safeId, stockNo, JSON.stringify(compactData), JSON.stringify(rawGallery), sortTs]
   );
@@ -285,13 +343,17 @@ export async function pgUpsertVehicle(
 export async function pgUpdateVehicleGallery(
   vehicleId: string,
   photos: string[],
-  append = false
-): Promise<string[]> {
+  options?: { append?: boolean; stage?: boolean; commit?: boolean }
+): Promise<{
+  gallery: string[];
+  pendingCount: number;
+  vehicle?: Record<string, unknown>;
+}> {
   await ensurePgSchema();
   const pool = getPgPool();
   const safeId = sanitizePgId(vehicleId);
   const existingRes = await pool.query(
-    `SELECT data, gallery FROM pg_vehicles WHERE id = $1 LIMIT 1`,
+    `SELECT data, gallery, pending_gallery FROM pg_vehicles WHERE id = $1 LIMIT 1`,
     [safeId]
   );
   if (existingRes.rows.length === 0) {
@@ -301,7 +363,49 @@ export async function pgUpdateVehicleGallery(
   const existingGallery = Array.isArray(existingRes.rows[0].gallery)
     ? existingRes.rows[0].gallery.map(String).filter(Boolean)
     : [];
-  const nextGallery = (append ? [...existingGallery, ...photos] : photos)
+  const existingPending = Array.isArray(existingRes.rows[0].pending_gallery)
+    ? existingRes.rows[0].pending_gallery.map(String).filter(Boolean)
+    : [];
+
+  const cleanPhotos = photos.map(String).filter(Boolean);
+
+  if (options?.stage) {
+    const nextPending = [...existingPending, ...cleanPhotos].slice(0, 30);
+    if (!options.commit) {
+      await pool.query(
+        `UPDATE pg_vehicles
+         SET pending_gallery = $2::jsonb, updated_at = NOW()
+         WHERE id = $1`,
+        [safeId, JSON.stringify(nextPending)]
+      );
+      return { gallery: existingGallery, pendingCount: nextPending.length };
+    }
+
+    const committedCompact = buildCompactVehicleForList(
+      existingData,
+      safeId,
+      nextPending
+    );
+    await pool.query(
+      `UPDATE pg_vehicles
+       SET data = $2::jsonb,
+           gallery = $3::jsonb,
+           pending_gallery = NULL,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [safeId, JSON.stringify(committedCompact), JSON.stringify(nextPending)]
+    );
+    await pgMarkInventoryInitialized();
+    return {
+      gallery: nextPending,
+      pendingCount: nextPending.length,
+      vehicle: { ...committedCompact, galleryImages: nextPending },
+    };
+  }
+
+  const nextGallery = (
+    options?.append ? [...existingGallery, ...cleanPhotos] : cleanPhotos
+  )
     .map(String)
     .filter(Boolean)
     .slice(0, 30);
@@ -309,11 +413,19 @@ export async function pgUpdateVehicleGallery(
   const nextCompact = buildCompactVehicleForList(existingData, safeId, nextGallery);
   await pool.query(
     `UPDATE pg_vehicles
-     SET data = $2::jsonb, gallery = $3::jsonb, updated_at = NOW()
+     SET data = $2::jsonb,
+         gallery = $3::jsonb,
+         pending_gallery = NULL,
+         updated_at = NOW()
      WHERE id = $1`,
     [safeId, JSON.stringify(nextCompact), JSON.stringify(nextGallery)]
   );
-  return nextGallery;
+  await pgMarkInventoryInitialized();
+  return {
+    gallery: nextGallery,
+    pendingCount: 0,
+    vehicle: { ...nextCompact, galleryImages: nextGallery },
+  };
 }
 
 export async function pgMarkInventoryInitialized(): Promise<void> {

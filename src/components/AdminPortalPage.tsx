@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -342,6 +342,10 @@ export function AdminPortalPage({
   const [portBalanceUsd, setPortBalanceUsd] = useState(18500);
   const [galleryImages, setGalleryImages] = useState<string[]>([]);
   const [photosDirty, setPhotosDirty] = useState(false);
+  const photosDirtyRef = useRef(false);
+  const [isLoadingEditGallery, setIsLoadingEditGallery] = useState(false);
+  const [editGalleryWarning, setEditGalleryWarning] = useState<string | null>(null);
+  const editSessionTokenRef = useRef(0);
   const [urlInput, setUrlInput] = useState('');
   const [copiedUrl, setCopiedUrl] = useState(false);
   const envCloudinaryConfig = getEnvCloudinaryConfig();
@@ -1034,6 +1038,7 @@ export function AdminPortalPage({
       setGalleryImages((prev) =>
         [...prev, ...processedUrls].slice(0, MAX_VEHICLE_GALLERY_PHOTOS)
       );
+      photosDirtyRef.current = true;
       setPhotosDirty(true);
       if (truncated) {
         setVehicleSaveError(
@@ -1065,6 +1070,7 @@ export function AdminPortalPage({
     setGalleryImages((prev) =>
       [...prev, trimmed].slice(0, MAX_VEHICLE_GALLERY_PHOTOS)
     );
+    photosDirtyRef.current = true;
     setPhotosDirty(true);
     setUrlInput('');
   };
@@ -1079,6 +1085,7 @@ export function AdminPortalPage({
       next[target] = temp;
       return next;
     });
+    photosDirtyRef.current = true;
     setPhotosDirty(true);
   };
 
@@ -1088,16 +1095,20 @@ export function AdminPortalPage({
       const picked = prev[idx];
       return [picked, ...prev.filter((_, i) => i !== idx)];
     });
+    photosDirtyRef.current = true;
     setPhotosDirty(true);
   };
 
   const handleRemoveImage = (idx: number) => {
     setGalleryImages((prev) => prev.filter((_, i) => i !== idx));
+    photosDirtyRef.current = true;
     setPhotosDirty(true);
     setVehicleSaveError(null);
   };
 
   const resetVehicleForm = () => {
+    editSessionTokenRef.current += 1;
+    photosDirtyRef.current = false;
     setEditingVehicleId(null);
     setMake('Toyota');
     setModel('');
@@ -1110,6 +1121,8 @@ export function AdminPortalPage({
     setPortShippingMethod('Ro-Ro Vessel');
     setGalleryImages([]);
     setPhotosDirty(false);
+    setIsLoadingEditGallery(false);
+    setEditGalleryWarning(null);
     setSheetEnabled(true);
     setSheetModelType('');
     setSheetColorNo('');
@@ -1189,29 +1202,61 @@ export function AdminPortalPage({
         : v.imageUrl
           ? [v.imageUrl]
           : [];
+    const sessionToken = ++editSessionTokenRef.current;
+    photosDirtyRef.current = false;
     setGalleryImages(initialPhotos);
     setPhotosDirty(false);
+    setIsLoadingEditGallery(false);
+    setEditGalleryWarning(null);
     setVehicleSaveError(null);
     setDuplicateMatchVehicle(null);
     setAddedBanner(null);
     setActiveTab('add-car');
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
-    const hasFullUrlGallery =
-      Array.isArray(v.galleryImages) &&
-      v.galleryImages.length > 0 &&
-      v.galleryImages.every((url) => !url.startsWith('data:image/')) &&
-      (!v.photoCount || v.galleryImages.length >= v.photoCount);
+    const expectedPhotoCount = v.photoCount ?? initialPhotos.length;
+    const needsGalleryFetch =
+      initialPhotos.length < expectedPhotoCount ||
+      initialPhotos.some((url) => url.startsWith('data:image/') && url.length < 48000) ||
+      (!v.photoCount &&
+        initialPhotos.length <= 3 &&
+        initialPhotos.some((url) => url.startsWith('data:image/')));
 
-    if (!hasFullUrlGallery) {
+    if (needsGalleryFetch) {
+      setIsLoadingEditGallery(true);
       fetchVehicleGallery(v.id)
         .then((cloudPhotos) => {
+          if (editSessionTokenRef.current !== sessionToken) return;
           if (cloudPhotos.length > 0) {
-            setGalleryImages(cloudPhotos.slice(0, MAX_VEHICLE_GALLERY_PHOTOS));
+            setGalleryImages((current) => {
+              if (!photosDirtyRef.current) {
+                return cloudPhotos.slice(0, MAX_VEHICLE_GALLERY_PHOTOS);
+              }
+              const initialSet = new Set(initialPhotos);
+              const addedDuringLoad = current.filter((img) => !initialSet.has(img));
+              return [...cloudPhotos, ...addedDuringLoad].slice(
+                0,
+                MAX_VEHICLE_GALLERY_PHOTOS
+              );
+            });
+          } else if (expectedPhotoCount > initialPhotos.length) {
+            setEditGalleryWarning(
+              `Could not load all ${expectedPhotoCount} saved photos yet. Refresh before saving photo changes so existing photos are preserved.`
+            );
           }
         })
         .catch(() => {
-          // Keep inline gallery fallback
+          if (editSessionTokenRef.current !== sessionToken) return;
+          if (expectedPhotoCount > initialPhotos.length) {
+            setEditGalleryWarning(
+              `Network error while loading all ${expectedPhotoCount} saved photos. Re-open edit before changing photos so existing photos are not replaced.`
+            );
+          }
+        })
+        .finally(() => {
+          if (editSessionTokenRef.current === sessionToken) {
+            setIsLoadingEditGallery(false);
+          }
         });
     }
   };
@@ -1358,7 +1403,15 @@ export function AdminPortalPage({
 
   const handleAddCarSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!make.trim() || !model.trim() || !chassisCode.trim() || isSavingVehicle) return;
+    if (
+      !make.trim() ||
+      !model.trim() ||
+      !chassisCode.trim() ||
+      isSavingVehicle ||
+      isLoadingEditGallery
+    ) {
+      return;
+    }
 
     setVehicleSaveError(null);
     setIsSavingVehicle(true);
@@ -3000,6 +3053,18 @@ export function AdminPortalPage({
                     </span>
                   </div>
 
+                  {isLoadingEditGallery && (
+                    <div className="px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium">
+                      Loading all saved photos from database — please wait a moment before saving...
+                    </div>
+                  )}
+
+                  {editGalleryWarning && (
+                    <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs font-medium">
+                      {editGalleryWarning}
+                    </div>
+                  )}
+
                   {/* Gallery Thumbnail Strip */}
                   {galleryImages.length > 0 && (
                     <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3 max-h-[420px] overflow-y-auto pr-1">
@@ -3606,16 +3671,18 @@ export function AdminPortalPage({
                 <div className="sm:col-span-2 lg:col-span-3 pt-2 flex flex-wrap items-center gap-4">
                   <button
                     type="submit"
-                    disabled={isSavingVehicle || isProcessingImages}
+                    disabled={isSavingVehicle || isProcessingImages || isLoadingEditGallery}
                     className="px-6 py-3 text-sm font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg transition-colors cursor-pointer disabled:opacity-60"
                   >
-                    {isProcessingImages
-                      ? 'Optimizing Photos...'
-                      : isSavingVehicle
-                        ? 'Saving to Export Stock...'
-                        : editingVehicleId
-                          ? 'Save Changes & Carousel Photos'
-                          : 'Publish Vehicle to Export Stock'}
+                    {isLoadingEditGallery
+                      ? 'Loading Saved Photos...'
+                      : isProcessingImages
+                        ? 'Optimizing Photos...'
+                        : isSavingVehicle
+                          ? 'Saving to Export Stock...'
+                          : editingVehicleId
+                            ? 'Save Changes & Carousel Photos'
+                            : 'Publish Vehicle to Export Stock'}
                   </button>
                   {addedBanner && (
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800">

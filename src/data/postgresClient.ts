@@ -142,7 +142,7 @@ export async function pgClientSaveVehicle(
     .slice(0, MAX_VEHICLE_GALLERY_PHOTOS);
 
   const approxPayloadChars = fullGallery.reduce((sum, s) => sum + s.length, 0);
-  const MAX_SINGLE_REQUEST_CHARS = 2_200_000;
+  const MAX_SINGLE_REQUEST_CHARS = 950_000;
 
   if (approxPayloadChars <= MAX_SINGLE_REQUEST_CHARS) {
     const res = await fetch('/api/inventory', {
@@ -162,52 +162,68 @@ export async function pgClientSaveVehicle(
     return data.vehicle;
   }
 
-  // Split large Base64 galleries safely under Vercel's 4.5MB serverless body cap
-  const coverOnly = fullGallery.slice(0, 1);
-  const firstRes = await fetch('/api/inventory', {
+  // Stage metadata without wiping existing gallery, then stream small <= 950KB chunks and commit atomically
+  const stageRes = await fetch('/api/inventory', {
     method: 'POST',
     headers,
     body: JSON.stringify({
       vehicle: {
         ...vehicle,
-        imageUrl: coverOnly[0] || vehicle.imageUrl,
-        galleryImages: coverOnly,
-        photoCount: fullGallery.length,
+        imageUrl: '',
+        galleryImages: [],
       },
       metadataOnly: false,
+      stageGallery: true,
     }),
   });
-  const firstData = await parseJsonResponse<{ vehicle: Vehicle }>(firstRes);
-  const savedId = firstData.vehicle?.id || vehicle.id;
+  const stageData = await parseJsonResponse<{ vehicle: Vehicle }>(stageRes);
+  const savedId = stageData.vehicle?.id || vehicle.id;
 
-  const remaining = fullGallery.slice(1);
+  const chunks: string[][] = [];
   let idx = 0;
-  while (idx < remaining.length) {
+  while (idx < fullGallery.length) {
     const batch: string[] = [];
     let batchChars = 0;
-    while (idx < remaining.length) {
-      const nextImg = remaining[idx];
+    while (idx < fullGallery.length) {
+      const nextImg = fullGallery[idx];
       if (batch.length > 0 && batchChars + nextImg.length > MAX_SINGLE_REQUEST_CHARS) {
         break;
       }
       batch.push(nextImg);
       batchChars += nextImg.length;
       idx += 1;
-      if (batch.length >= 4) break;
+      if (batch.length >= 2) break;
     }
+    chunks.push(batch);
+  }
+
+  let committedVehicle = stageData.vehicle;
+  for (let c = 0; c < chunks.length; c++) {
+    const isLast = c === chunks.length - 1;
     const chunkRes = await fetch(
       `/api/inventory/${encodeURIComponent(savedId)}/photos`,
       {
         method: 'PUT',
         headers,
-        body: JSON.stringify({ photos: batch, append: true }),
+        body: JSON.stringify({
+          photos: chunks[c],
+          stage: true,
+          commit: isLast,
+        }),
       }
     );
-    await parseJsonResponse<{ ok: boolean }>(chunkRes);
+    const chunkData = await parseJsonResponse<{
+      ok: boolean;
+      vehicle?: Vehicle;
+    }>(chunkRes);
+    if (isLast && chunkData.vehicle) {
+      committedVehicle = chunkData.vehicle;
+    }
   }
 
   return {
-    ...firstData.vehicle,
+    ...committedVehicle,
+    imageUrl: fullGallery[0] || committedVehicle.imageUrl,
     galleryImages: fullGallery,
     photoCount: fullGallery.length,
   };

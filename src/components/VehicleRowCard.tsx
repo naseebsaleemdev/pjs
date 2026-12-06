@@ -231,7 +231,7 @@ export function VehicleRowCard({
     setActiveIndex(0);
     setImgErrorMap({});
     fetchedOnceRef.current = false;
-  }, [vehicle.id, vehicle.imageUrl]);
+  }, [vehicle.id, vehicle.imageUrl, vehicle.photoCount, vehicle.galleryImages?.length]);
 
   const photos =
     fetchedPhotos && fetchedPhotos.length > 0
