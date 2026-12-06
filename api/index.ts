@@ -829,6 +829,10 @@ export async function handleAdminRequest(
         return;
       }
       if (method === 'PUT') {
+        if (!actor.isPrimaryOwner) {
+          sendJson(res, 403, { error: 'Only Primary Store Owner can update Cloudinary CDN settings.' });
+          return;
+        }
         const body = await readJsonBody(req);
         const cloudName =
           typeof body.cloudName === 'string' ? body.cloudName.trim().toLowerCase() : '';
@@ -843,6 +847,10 @@ export async function handleAdminRequest(
         return;
       }
       if (method === 'DELETE') {
+        if (!actor.isPrimaryOwner) {
+          sendJson(res, 403, { error: 'Only Primary Store Owner can disconnect Cloudinary CDN settings.' });
+          return;
+        }
         await pgDeleteMediaSettings();
         sendJson(res, 200, { ok: true });
         return;

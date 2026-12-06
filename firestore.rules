@@ -372,16 +372,16 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Optional Admin CDN Upload Settings (Cloudinary unsigned preset, Admin-only)
+    // Optional Admin CDN Upload Settings (Cloudinary unsigned preset, readable by staff, writable only by Primary Owner)
     match /media_settings/{settingId} {
       allow get: if isAdmin() && isValidId(settingId) && settingId == 'cloudinary';
       allow list: if false;
-      allow create: if isAdmin() && isValidId(settingId) && settingId == 'cloudinary' &&
+      allow create: if isPrimaryOwner() && isValidId(settingId) && settingId == 'cloudinary' &&
         isValidMediaSettings(incoming());
-      allow update: if isAdmin() && isValidId(settingId) && settingId == 'cloudinary' &&
+      allow update: if isPrimaryOwner() && isValidId(settingId) && settingId == 'cloudinary' &&
         isValidMediaSettings(incoming()) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['provider', 'cloudName', 'uploadPreset', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(settingId) && settingId == 'cloudinary';
+      allow delete: if isPrimaryOwner() && isValidId(settingId) && settingId == 'cloudinary';
     }
 
     // Buyer Inquiries (Public create, Admin-only read/update/delete for PII isolation)

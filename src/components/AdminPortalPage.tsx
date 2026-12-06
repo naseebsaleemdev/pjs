@@ -826,7 +826,7 @@ export function AdminPortalPage({
 
   const handleSaveCloudinarySettings = async (e: FormEvent) => {
     e.preventDefault();
-    if (savingCloudinary) return;
+    if (!canManageUsers || savingCloudinary) return;
     setCloudinaryNotice(null);
     setSavingCloudinary(true);
     try {
@@ -868,7 +868,7 @@ export function AdminPortalPage({
   };
 
   const handleDisconnectCloudinary = async () => {
-    if (savingCloudinary) return;
+    if (!canManageUsers || savingCloudinary) return;
     setSavingCloudinary(true);
     setCloudinaryNotice(null);
     try {
@@ -3138,28 +3138,31 @@ export function AdminPortalPage({
                     <span className="text-slate-700">
                       {activeCloudinaryConfig ? (
                         <>
-                          <strong className="text-emerald-700">Cloudinary HD CDN Active</strong> ({activeCloudinaryConfig.cloudName}) — unlimited Full HD photos hosted on CDN.
+                          <strong className="text-emerald-700">Cloudinary HD CDN Active</strong>
+                          {canManageUsers ? ` (${activeCloudinaryConfig.cloudName})` : ''} — unlimited Full HD photos hosted on CDN.
                         </>
                       ) : isPostgresMode ? (
                         <>
-                          <strong className="text-slate-900">PostgreSQL + Compact HD WebP Active</strong> — direct database saves with no daily write caps. Optionally connect free Cloudinary CDN in Manage Stock.
+                          <strong className="text-slate-900">PostgreSQL + Compact HD WebP Active</strong> — direct database saves with no daily write caps.
                         </>
                       ) : (
                         <>
-                          <strong className="text-slate-900">Compact HD WebP Active</strong> — connect Neon PostgreSQL (`DATABASE_URL`) or free Cloudinary CDN for unlimited daily saves.
+                          <strong className="text-slate-900">Compact HD WebP Active</strong> — unlimited compressed vehicle photo storage.
                         </>
                       )}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveTab('inventory');
-                        setShowCloudinarySetup(true);
-                      }}
-                      className="font-semibold text-[#B91C1C] hover:underline cursor-pointer shrink-0"
-                    >
-                      {activeCloudinaryConfig ? 'CDN Settings' : 'Connect Free Cloudinary (1 min)'}
-                    </button>
+                    {canManageUsers && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('inventory');
+                          setShowCloudinarySetup(true);
+                        }}
+                        className="font-semibold text-[#B91C1C] hover:underline cursor-pointer shrink-0"
+                      >
+                        {activeCloudinaryConfig ? 'CDN Settings' : 'Connect Free Cloudinary (1 min)'}
+                      </button>
+                    )}
                   </div>
 
                   {uploadProgressText && (
@@ -3708,18 +3711,20 @@ export function AdminPortalPage({
                       <ImagePlus className="w-4 h-4 text-[#B91C1C]" aria-hidden="true" />
                       <span className="font-display font-bold text-slate-950 text-sm">
                         {activeCloudinaryConfig
-                          ? `HD Photo CDN Connected (${activeCloudinaryConfig.cloudName} · ${activeCloudinaryConfig.uploadPreset})`
+                          ? canManageUsers
+                            ? `HD Photo CDN Connected (${activeCloudinaryConfig.cloudName} · ${activeCloudinaryConfig.uploadPreset})`
+                            : 'HD Photo CDN Connected'
                           : isPostgresMode
-                            ? 'PostgreSQL Live Storage Active (Optional Free Cloudinary CDN)'
-                            : 'Unlimited HD Photo Storage (Free Cloudinary 25GB CDN)'}
+                            ? 'PostgreSQL Live Storage Active'
+                            : 'Unlimited HD Photo Storage'}
                       </span>
                     </div>
                     <p className="text-slate-600">
                       {activeCloudinaryConfig
                         ? 'Photos upload directly to Cloudinary HD CDN and save short URLs in your live database.'
                         : isPostgresMode
-                          ? 'Your inventory saves directly to PostgreSQL without daily write caps. Optionally connect free Cloudinary (25 GB) for external CDN delivery.'
-                          : 'Compact WebP compression is active now. Connect free Cloudinary (25 GB) or PostgreSQL (DATABASE_URL) for unlimited HD uploads.'}
+                          ? 'Your inventory saves directly to PostgreSQL without daily write caps.'
+                          : 'Compact WebP compression is active now for vehicle photo uploads.'}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -3735,17 +3740,19 @@ export function AdminPortalPage({
                           : `Move ${base64VehiclesCount} Car(s) to Cloudinary`}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setShowCloudinarySetup((prev) => !prev)}
-                      className="px-3 py-1.5 font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
-                    >
-                      {showCloudinarySetup
-                        ? 'Hide Settings'
-                        : activeCloudinaryConfig
-                          ? 'Update / Disconnect'
-                          : 'Setup Free CDN'}
-                    </button>
+                    {canManageUsers && (
+                      <button
+                        type="button"
+                        onClick={() => setShowCloudinarySetup((prev) => !prev)}
+                        className="px-3 py-1.5 font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
+                      >
+                        {showCloudinarySetup
+                          ? 'Hide Settings'
+                          : activeCloudinaryConfig
+                            ? 'Update / Disconnect'
+                            : 'Setup Free CDN'}
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -3767,7 +3774,7 @@ export function AdminPortalPage({
                   </p>
                 )}
 
-                {showCloudinarySetup && (
+                {canManageUsers && showCloudinarySetup && (
                   <form
                     onSubmit={handleSaveCloudinarySettings}
                     className="p-3.5 bg-white border border-slate-200 rounded-lg space-y-3"
