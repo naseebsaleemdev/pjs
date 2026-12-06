@@ -39,7 +39,7 @@ import {
   deleteMediaSettingsFromFirestore,
   fetchCloudAdmins,
   fetchStaffInvites,
-  fetchVehicleGalleryFromFirestore,
+  fetchVehicleGallery,
   removeCloudAdmin,
   removeStaffInvite,
   saveMediaSettingsToFirestore,
@@ -50,6 +50,19 @@ import {
   type CloudMediaSettings,
   type StaffInviteRecord,
 } from '../data/firebaseStore';
+import {
+  pgClientAddInvite,
+  pgClientCreateEmployeeAccount,
+  pgClientDeleteAdmin,
+  pgClientDeleteInvite,
+  pgClientDeleteMediaSettings,
+  pgClientFetchMediaSettings,
+  pgClientListAdmins,
+  pgClientListInvites,
+  pgClientSaveMediaSettings,
+  pgClientUpdateAdmin,
+  pgClientUpdateInvite,
+} from '../data/postgresClient';
 import {
   getEnvCloudinaryConfig,
   testCloudinaryPreset,
@@ -111,6 +124,7 @@ interface AdminPortalPageProps {
   isFirebaseAdmin: boolean;
   isSuperAdmin: boolean;
   isPrimaryOwner: boolean;
+  isPostgresMode?: boolean;
   cloudDuplicateCount?: number;
   currentUser: StaffUser | null;
   onPurgeDuplicateCloudDocs?: () => Promise<{ deletedCount: number; error?: string }>;
@@ -173,6 +187,7 @@ export function AdminPortalPage({
   isFirebaseAdmin,
   isSuperAdmin,
   isPrimaryOwner,
+  isPostgresMode = false,
   cloudDuplicateCount = 0,
   currentUser,
   onPurgeDuplicateCloudDocs,
@@ -392,6 +407,22 @@ export function AdminPortalPage({
       setCloudMediaConfig(null);
       return;
     }
+    if (isPostgresMode) {
+      let cancelled = false;
+      pgClientFetchMediaSettings()
+        .then((cfg) => {
+          if (cancelled) return;
+          setCloudMediaConfig(cfg);
+          if (cfg) {
+            setCloudinaryCloudInput(cfg.cloudName);
+            setCloudinaryPresetInput(cfg.uploadPreset);
+          }
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }
     return subscribeMediaSettings((cfg) => {
       setCloudMediaConfig(cfg);
       if (cfg) {
@@ -399,7 +430,7 @@ export function AdminPortalPage({
         setCloudinaryPresetInput(cfg.uploadPreset);
       }
     });
-  }, [isFirebaseAdmin]);
+  }, [isFirebaseAdmin, isPostgresMode]);
 
   useEffect(() => {
     if (!saveToast) return;
@@ -457,7 +488,10 @@ export function AdminPortalPage({
       return;
     }
     let cancelled = false;
-    Promise.all([fetchCloudAdmins(), fetchStaffInvites()])
+    Promise.all([
+      isPostgresMode ? pgClientListAdmins() : fetchCloudAdmins(),
+      isPostgresMode ? pgClientListInvites() : fetchStaffInvites(),
+    ])
       .then(([adminsList, invitesList]) => {
         if (!cancelled) {
           setCloudAdmins(adminsList);
@@ -470,7 +504,7 @@ export function AdminPortalPage({
     return () => {
       cancelled = true;
     };
-  }, [isFirebaseAdmin, canManageUsers]);
+  }, [isFirebaseAdmin, canManageUsers, isPostgresMode]);
 
   const handleEmployeePasswordLogin = async (e: FormEvent) => {
     e.preventDefault();
@@ -560,14 +594,24 @@ export function AdminPortalPage({
     setNeedsEmailProviderSetup(false);
     setCreatingEmployee(true);
     try {
-      const created = await createEmployeeAccountWithPassword({
-        fullName: newUserName,
-        username: newUserUsername,
-        password: newUserPassword,
-        role: newUserRole,
-        portDesk: newUserDesk,
-      });
-      const updated = await fetchCloudAdmins();
+      const created = isPostgresMode
+        ? await pgClientCreateEmployeeAccount({
+            fullName: newUserName,
+            username: newUserUsername,
+            password: newUserPassword,
+            role: newUserRole,
+            portDesk: newUserDesk,
+          })
+        : await createEmployeeAccountWithPassword({
+            fullName: newUserName,
+            username: newUserUsername,
+            password: newUserPassword,
+            role: newUserRole,
+            portDesk: newUserDesk,
+          });
+      const updated = isPostgresMode
+        ? await pgClientListAdmins()
+        : await fetchCloudAdmins();
       setCloudAdmins(updated);
       setCreatedEmployeeCard({
         mode: 'username',
@@ -618,13 +662,22 @@ export function AdminPortalPage({
     setNeedsEmailProviderSetup(false);
     setCreatingEmployee(true);
     try {
-      const created = await addStaffInvite({
-        email: newUserEmail,
-        fullName: newUserName,
-        role: newUserRole,
-        portDesk: newUserDesk,
-      });
-      const updatedInvites = await fetchStaffInvites();
+      const created = isPostgresMode
+        ? await pgClientAddInvite({
+            email: newUserEmail,
+            fullName: newUserName,
+            role: newUserRole,
+            portDesk: newUserDesk,
+          })
+        : await addStaffInvite({
+            email: newUserEmail,
+            fullName: newUserName,
+            role: newUserRole,
+            portDesk: newUserDesk,
+          });
+      const updatedInvites = isPostgresMode
+        ? await pgClientListInvites()
+        : await fetchStaffInvites();
       setStaffInvites(updatedInvites);
       setCreatedEmployeeCard({
         mode: 'gmail',
@@ -655,11 +708,19 @@ export function AdminPortalPage({
     setSavingStaffEdit(true);
     try {
       if (editingStaffTarget.kind === 'invite') {
-        await updateStaffInvite(editingStaffTarget.id, {
-          fullName: editingStaffTarget.fullName,
-          role: editingStaffTarget.role,
-          portDesk: editingStaffTarget.portDesk,
-        });
+        if (isPostgresMode) {
+          await pgClientUpdateInvite(editingStaffTarget.id, {
+            fullName: editingStaffTarget.fullName,
+            role: editingStaffTarget.role,
+            portDesk: editingStaffTarget.portDesk,
+          });
+        } else {
+          await updateStaffInvite(editingStaffTarget.id, {
+            fullName: editingStaffTarget.fullName,
+            role: editingStaffTarget.role,
+            portDesk: editingStaffTarget.portDesk,
+          });
+        }
         setStaffInvites((prev) =>
           prev.map((inv) =>
             inv.id === editingStaffTarget.id
@@ -673,11 +734,19 @@ export function AdminPortalPage({
           )
         );
       } else {
-        await updateCloudAdmin(editingStaffTarget.id, {
-          fullName: editingStaffTarget.fullName,
-          role: editingStaffTarget.role,
-          portDesk: editingStaffTarget.portDesk,
-        });
+        if (isPostgresMode) {
+          await pgClientUpdateAdmin(editingStaffTarget.id, {
+            fullName: editingStaffTarget.fullName,
+            role: editingStaffTarget.role,
+            portDesk: editingStaffTarget.portDesk,
+          });
+        } else {
+          await updateCloudAdmin(editingStaffTarget.id, {
+            fullName: editingStaffTarget.fullName,
+            role: editingStaffTarget.role,
+            portDesk: editingStaffTarget.portDesk,
+          });
+        }
         setCloudAdmins((prev) =>
           prev.map((u) =>
             u.uid === editingStaffTarget.id
@@ -706,7 +775,11 @@ export function AdminPortalPage({
     if (!canManageUsers || adminUid === firebaseUser?.uid) return;
     setUserError(null);
     try {
-      await removeCloudAdmin(adminUid);
+      if (isPostgresMode) {
+        await pgClientDeleteAdmin(adminUid);
+      } else {
+        await removeCloudAdmin(adminUid);
+      }
       setCloudAdmins((prev) => prev.filter((u) => u.uid !== adminUid));
       if (editingStaffTarget?.id === adminUid) setEditingStaffTarget(null);
     } catch (err) {
@@ -720,7 +793,11 @@ export function AdminPortalPage({
     if (!canManageUsers) return;
     setUserError(null);
     try {
-      await removeStaffInvite(inviteId);
+      if (isPostgresMode) {
+        await pgClientDeleteInvite(inviteId);
+      } else {
+        await removeStaffInvite(inviteId);
+      }
       setStaffInvites((prev) => prev.filter((i) => i.id !== inviteId));
       if (editingStaffTarget?.id === inviteId) setEditingStaffTarget(null);
     } catch (err) {
@@ -760,14 +837,20 @@ export function AdminPortalPage({
         });
         return;
       }
-      await saveMediaSettingsToFirestore({
+      const nextSettings: CloudMediaSettings = {
         provider: 'cloudinary',
         cloudName: cloudinaryCloudInput.trim().toLowerCase(),
         uploadPreset: cloudinaryPresetInput.trim(),
-      });
+      };
+      if (isPostgresMode) {
+        await pgClientSaveMediaSettings(nextSettings);
+        setCloudMediaConfig(nextSettings);
+      } else {
+        await saveMediaSettingsToFirestore(nextSettings);
+      }
       setCloudinaryNotice({
         type: 'ok',
-        text: 'Cloudinary CDN connected & verified! Uploaded vehicle photos now save as lightweight HD URLs (~3 writes/car).',
+        text: 'Cloudinary CDN connected & verified! Uploaded vehicle photos now save as fast HD CDN URLs.',
       });
       setShowCloudinarySetup(false);
     } catch (err) {
@@ -785,7 +868,12 @@ export function AdminPortalPage({
     setSavingCloudinary(true);
     setCloudinaryNotice(null);
     try {
-      await deleteMediaSettingsFromFirestore();
+      if (isPostgresMode) {
+        await pgClientDeleteMediaSettings();
+        setCloudMediaConfig(null);
+      } else {
+        await deleteMediaSettingsFromFirestore();
+      }
       setCloudinaryCloudInput(envCloudinaryConfig?.cloudName || '');
       setCloudinaryPresetInput(envCloudinaryConfig?.uploadPreset || '');
       setCloudinaryNotice({
@@ -834,7 +922,7 @@ export function AdminPortalPage({
             : v.imageUrl
               ? [v.imageUrl]
               : [];
-        const cloudPhotos = await fetchVehicleGalleryFromFirestore(v.id).catch(() => []);
+        const cloudPhotos = await fetchVehicleGallery(v.id).catch(() => []);
         if (cloudPhotos.length > 0) {
           sourceGallery = cloudPhotos;
         }
@@ -1116,7 +1204,7 @@ export function AdminPortalPage({
       (!v.photoCount || v.galleryImages.length >= v.photoCount);
 
     if (!hasFullUrlGallery) {
-      fetchVehicleGalleryFromFirestore(v.id)
+      fetchVehicleGallery(v.id)
         .then((cloudPhotos) => {
           if (cloudPhotos.length > 0) {
             setGalleryImages(cloudPhotos.slice(0, MAX_VEHICLE_GALLERY_PHOTOS));
@@ -2985,11 +3073,15 @@ export function AdminPortalPage({
                     <span className="text-slate-700">
                       {activeCloudinaryConfig ? (
                         <>
-                          <strong className="text-emerald-700">Cloudinary HD CDN Active</strong> ({activeCloudinaryConfig.cloudName}) — unlimited high-res cars with minimal Firestore quota usage.
+                          <strong className="text-emerald-700">Cloudinary HD CDN Active</strong> ({activeCloudinaryConfig.cloudName}) — unlimited Full HD photos hosted on CDN.
+                        </>
+                      ) : isPostgresMode ? (
+                        <>
+                          <strong className="text-slate-900">PostgreSQL + Compact HD WebP Active</strong> — direct database saves with no daily write caps. Optionally connect free Cloudinary CDN in Manage Stock.
                         </>
                       ) : (
                         <>
-                          <strong className="text-slate-900">Compact HD WebP Active</strong> — photos auto-optimize ~4x smaller in Firestore. Want unlimited daily uploads? Connect free Cloudinary CDN in Manage Stock.
+                          <strong className="text-slate-900">Compact HD WebP Active</strong> — connect Neon PostgreSQL (`DATABASE_URL`) or free Cloudinary CDN for unlimited daily saves.
                         </>
                       )}
                     </span>
@@ -3550,13 +3642,17 @@ export function AdminPortalPage({
                       <span className="font-display font-bold text-slate-950 text-sm">
                         {activeCloudinaryConfig
                           ? `HD Photo CDN Connected (${activeCloudinaryConfig.cloudName} · ${activeCloudinaryConfig.uploadPreset})`
-                          : 'Unlimited HD Photo Storage (Free Cloudinary 25GB CDN)'}
+                          : isPostgresMode
+                            ? 'PostgreSQL Live Storage Active (Optional Free Cloudinary CDN)'
+                            : 'Unlimited HD Photo Storage (Free Cloudinary 25GB CDN)'}
                       </span>
                     </div>
                     <p className="text-slate-600">
                       {activeCloudinaryConfig
-                        ? 'Photos upload directly to Cloudinary HD CDN and save short URLs in Firebase — add unlimited cars without hitting daily database write limits.'
-                        : 'Compact WebP compression is active now. Connect a free Cloudinary account (25 GB free) so photos load in Full HD and use near-zero Firebase quota.'}
+                        ? 'Photos upload directly to Cloudinary HD CDN and save short URLs in your live database.'
+                        : isPostgresMode
+                          ? 'Your inventory saves directly to PostgreSQL without daily write caps. Optionally connect free Cloudinary (25 GB) for external CDN delivery.'
+                          : 'Compact WebP compression is active now. Connect free Cloudinary (25 GB) or PostgreSQL (DATABASE_URL) for unlimited HD uploads.'}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -3696,7 +3792,7 @@ export function AdminPortalPage({
                           setActionToast(res.error);
                         } else {
                           setActionToast(
-                            `Removed ${res.deletedCount} duplicate vehicle record(s) from Firestore.`
+                            `Removed ${res.deletedCount} duplicate vehicle record(s) from database.`
                           );
                         }
                       } finally {

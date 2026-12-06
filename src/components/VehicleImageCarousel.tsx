@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type TouchEvent } from 'react';
 import { Camera, Car, ChevronLeft, ChevronRight, Heart } from 'lucide-react';
-import { fetchVehicleGalleryFromFirestore } from '../data/firebaseStore';
+import { fetchVehicleGallery } from '../data/firebaseStore';
 import { MAX_VEHICLE_GALLERY_PHOTOS, Vehicle } from '../types/vehicle';
 import { useNormalizedVehicleImage } from '../utils/vehicleImageTools';
 import { VehicleWatermark } from './VehicleWatermark';
@@ -76,7 +76,7 @@ export function VehicleImageCarousel({
     }
     fetchedOnceRef.current = true;
     try {
-      const cloudPhotos = await fetchVehicleGalleryFromFirestore(vehicle.id);
+      const cloudPhotos = await fetchVehicleGallery(vehicle.id);
       if (cloudPhotos.length > 0) {
         const capped = cloudPhotos.slice(0, MAX_VEHICLE_GALLERY_PHOTOS);
         setFetchedPhotos(capped);

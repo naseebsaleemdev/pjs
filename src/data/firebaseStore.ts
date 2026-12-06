@@ -1479,3 +1479,41 @@ export async function deleteMediaSettingsFromFirestore(): Promise<void> {
 export function getActiveAdminUid(): string | null {
   return auth.currentUser?.uid || null;
 }
+
+export async function fetchVehicleGallery(vehicleId: string): Promise<string[]> {
+  const { isPostgresActive, pgClientFetchVehiclePhotos } = await import(
+    './postgresClient'
+  );
+  if (isPostgresActive()) {
+    return pgClientFetchVehiclePhotos(vehicleId);
+  }
+  return fetchVehicleGalleryFromFirestore(vehicleId);
+}
+
+export async function fetchLegacyFirestoreInventoryOnce(): Promise<{
+  initialized: boolean;
+  vehicles: Vehicle[];
+}> {
+  try {
+    const [settingsSnap, vehiclesSnap] = await Promise.all([
+      getDoc(doc(db, 'portal_settings', 'inventory')),
+      getDocs(collection(db, 'vehicles')),
+    ]);
+    const initialized =
+      settingsSnap.exists() && settingsSnap.data()?.initialized === true;
+    const vehicles = vehiclesSnap.docs.map((d) =>
+      docDataToVehicle(d.data() as Record<string, unknown>, d.id)
+    );
+    vehicles.sort((a, b) => {
+      const tsA = Number(a.id.split('-').pop()) || 0;
+      const tsB = Number(b.id.split('-').pop()) || 0;
+      return tsB - tsA;
+    });
+    return {
+      initialized,
+      vehicles: dedupeVehicles(vehicles).uniqueVehicles,
+    };
+  } catch {
+    return { initialized: false, vehicles: [] };
+  }
+}

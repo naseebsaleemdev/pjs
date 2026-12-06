@@ -7,21 +7,9 @@ const PORT = Number(process.env.PORT) || 3000;
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '25mb' }));
+  app.use(express.json({ limit: '50mb' }));
 
-  app.get('/api/location', (req: Request, res: Response) => {
-    void handleAdminRequest(req, res);
-  });
-
-  app.all('/api/inventory', (req: Request, res: Response) => {
-    void handleAdminRequest(req, res);
-  });
-
-  app.all('/api/inventory/*', (req: Request, res: Response) => {
-    void handleAdminRequest(req, res);
-  });
-
-  app.use('/api/admin', (req: Request, res: Response) => {
+  app.use('/api', (req: Request, res: Response) => {
     void handleAdminRequest(req, res);
   });
 

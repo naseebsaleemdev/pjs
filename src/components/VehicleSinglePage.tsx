@@ -21,7 +21,7 @@ import {
   CAR_OPTION_CATEGORIES,
   resolveVehicleCarOptions,
 } from '../data/carOptions';
-import { fetchVehicleGalleryFromFirestore } from '../data/firebaseStore';
+import { fetchVehicleGallery } from '../data/firebaseStore';
 import { AuctionSheetModal, AuctionSheetThumbnail } from './AuctionSheetView';
 import { CarOptionDiagram } from './CarOptionDiagram';
 import { calculateVehicleCif, DESTINATION_PORTS } from '../data/ports';
@@ -138,7 +138,7 @@ export function VehicleSinglePage({
     }
 
     let cancelled = false;
-    fetchVehicleGalleryFromFirestore(vehicle.id)
+    fetchVehicleGallery(vehicle.id)
       .then((photos) => {
         if (!cancelled && photos.length > 0) {
           setCloudGallery(photos);

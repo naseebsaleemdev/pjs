@@ -73,7 +73,10 @@ import {
   deleteBlogPostFromFirestore,
   deleteQueryFromFirestore,
   deleteVehicleFromFirestore,
+  fetchLegacyFirestoreInventoryOnce,
+  fetchVehicleGalleryFromFirestore,
   getAuthorizedAdminProfile,
+  getMediaSettingsFromFirestore,
   purgeDuplicateVehiclesFromFirestore,
   saveBlogPostToFirestore,
   saveChassisReportToFirestore,
@@ -86,6 +89,29 @@ import {
   updateQueryInFirestore,
   updateVehicleMetadataInFirestore,
 } from './data/firebaseStore';
+import {
+  fetchDbStatus,
+  pgClientBulkDeleteVehicles,
+  pgClientClearBlogs,
+  pgClientClearQueries,
+  pgClientClearVehicles,
+  pgClientCreateQuery,
+  pgClientDeleteBlog,
+  pgClientDeleteQuery,
+  pgClientDeleteVehicle,
+  pgClientFetchBlogs,
+  pgClientFetchChassisReports,
+  pgClientFetchInventory,
+  pgClientFetchMediaSettings,
+  pgClientFetchQueries,
+  pgClientFetchStaffProfile,
+  pgClientSaveBlog,
+  pgClientSaveChassisReport,
+  pgClientSaveMediaSettings,
+  pgClientSaveVehicle,
+  pgClientUpdateQueryStatus,
+  setPostgresActive,
+} from './data/postgresClient';
 import {
   PersistResult,
   fetchInventoryFromServer,
@@ -270,6 +296,9 @@ export default function App() {
   const [cloudLoaded, setCloudLoaded] = useState<boolean>(false);
   const [cloudInitialized, setCloudInitialized] = useState<boolean>(false);
   const [cloudDuplicateIds, setCloudDuplicateIds] = useState<string[]>([]);
+  const [dbStatusChecked, setDbStatusChecked] = useState<boolean>(false);
+  const [isPostgresMode, setIsPostgresMode] = useState<boolean>(false);
+  const isPostgresModeRef = useRef<boolean>(false);
   const cloudInitializedRef = useRef<boolean>(false);
   const hasAutoSyncedRef = useRef<boolean>(false);
   const hadCloudBlogsRef = useRef<boolean>(false);
@@ -380,18 +409,55 @@ export default function App() {
     };
   }, [initialLocalRecord]);
 
-  // Listen to Firebase Auth state for admin/employee session & cloud writes
+  // Check server database engine (/api/db-status -> Neon PostgreSQL when DATABASE_URL is configured)
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
+    let cancelled = false;
+    fetchDbStatus()
+      .then((status) => {
+        if (cancelled) return;
+        const pgActive = Boolean(status.postgresConfigured);
+        setPostgresActive(pgActive);
+        isPostgresModeRef.current = pgActive;
+        setIsPostgresMode(pgActive);
+        setDbStatusChecked(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPostgresActive(false);
+        isPostgresModeRef.current = false;
+        setIsPostgresMode(false);
+        setDbStatusChecked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Listen to Firebase Auth state for admin/employee session
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
+    });
+    return () => unsub();
+  }, []);
+
+  // Resolve staff authorization against PostgreSQL (if configured) or Firestore
+  useEffect(() => {
+    if (!dbStatusChecked) return;
+    let cancelled = false;
+
+    const resolveStaff = async () => {
       try {
-        if (user) {
-          const profile = await getAuthorizedAdminProfile(user);
+        if (firebaseUser) {
+          const profile = isPostgresModeRef.current
+            ? await pgClientFetchStaffProfile(firebaseUser)
+            : await getAuthorizedAdminProfile(firebaseUser);
+          if (cancelled) return;
           const adminOk = profile !== null;
           setIsFirebaseAdmin(adminOk);
           isFirebaseAdminRef.current = adminOk;
           setIsSuperAdmin(profile?.role === 'Super Admin');
-          setIsPrimaryOwner(isPrimaryOwnerUser(user));
+          setIsPrimaryOwner(isPrimaryOwnerUser(firebaseUser));
           if (profile) {
             setStaffUser({
               id: profile.uid,
@@ -413,20 +479,69 @@ export default function App() {
           setStaffUser(null);
         }
       } catch {
+        if (cancelled) return;
         setIsFirebaseAdmin(false);
         setIsSuperAdmin(false);
         setIsPrimaryOwner(false);
         isFirebaseAdminRef.current = false;
         setStaffUser(null);
       } finally {
-        setFirebaseAuthReady(true);
+        if (!cancelled) {
+          setFirebaseAuthReady(true);
+        }
       }
-    });
-    return () => unsub();
-  }, []);
+    };
 
-  // Real-time Firestore subscription for public storefront inventory (never falls back to demo stock once initialized)
+    void resolveStaff();
+    return () => {
+      cancelled = true;
+    };
+  }, [dbStatusChecked, isPostgresMode, firebaseUser]);
+
+  // Inventory sync: Neon PostgreSQL (when configured) or Firestore real-time fallback
   useEffect(() => {
+    if (!dbStatusChecked) return;
+
+    if (isPostgresMode) {
+      let cancelled = false;
+      pgClientFetchInventory()
+        .then((snapshot) => {
+          if (cancelled) return;
+          setCloudLoaded(true);
+          setCloudInitialized(snapshot.initialized);
+          cloudInitializedRef.current = snapshot.initialized;
+
+          if (snapshot.initialized) {
+            const cleanVehicles = dedupeVehicles(snapshot.vehicles).uniqueVehicles;
+            setCloudDuplicateIds([]);
+            const syncedAt = snapshot.updatedAt || Date.now();
+            vehiclesRef.current = cleanVehicles;
+            inventoryMetaRef.current = { initialized: true, updatedAt: syncedAt };
+            setVehicles(cleanVehicles);
+
+            const record = {
+              initialized: true,
+              updatedAt: syncedAt,
+              vehicles: cleanVehicles,
+            };
+            void saveInventoryToIdb(record);
+            saveInventoryToLocalStorage(record);
+
+            if (window.location.pathname.startsWith('/car/')) {
+              setRoute(parseLocationRoute(cleanVehicles));
+            }
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setCloudLoaded(true);
+          }
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const unsub = subscribeCloudInventory(
       (snapshot) => {
         setCloudLoaded(true);
@@ -459,17 +574,95 @@ export default function App() {
       }
     );
     return () => unsub();
-  }, []);
+  }, [dbStatusChecked, isPostgresMode]);
 
-  // Automatically publish uninitialized inventory to database once an authorized admin signs in
+  // Automatically transfer existing inventory to database once an authorized admin signs in
   useEffect(() => {
     if (
+      !dbStatusChecked ||
       !isFirebaseAdmin ||
       !cloudLoaded ||
       cloudInitialized ||
-      hasAutoSyncedRef.current ||
-      vehiclesRef.current.length === 0
+      hasAutoSyncedRef.current
     ) {
+      return;
+    }
+
+    if (isPostgresMode) {
+      hasAutoSyncedRef.current = true;
+      void (async () => {
+        try {
+          let sourceVehicles = vehiclesRef.current;
+          const legacySnap = await fetchLegacyFirestoreInventoryOnce().catch(() => ({
+            initialized: false,
+            vehicles: [] as Vehicle[],
+          }));
+
+          if (legacySnap.initialized && legacySnap.vehicles.length > 0) {
+            const hydrated: Vehicle[] = [];
+            for (const lv of legacySnap.vehicles) {
+              const hasFull =
+                Array.isArray(lv.galleryImages) &&
+                lv.galleryImages.length > 0 &&
+                (!lv.photoCount || lv.galleryImages.length >= lv.photoCount);
+              if (hasFull) {
+                hydrated.push(lv);
+              } else {
+                const fsPhotos = await fetchVehicleGalleryFromFirestore(lv.id).catch(
+                  () => []
+                );
+                if (fsPhotos.length > 0) {
+                  hydrated.push({
+                    ...lv,
+                    imageUrl: fsPhotos[0] || lv.imageUrl,
+                    galleryImages: fsPhotos,
+                    photoCount: fsPhotos.length,
+                  });
+                } else {
+                  hydrated.push(lv);
+                }
+              }
+            }
+            sourceVehicles = dedupeVehicles(hydrated).uniqueVehicles;
+          }
+
+          if (sourceVehicles.length > 0) {
+            const savedList: Vehicle[] = [];
+            for (const v of sourceVehicles) {
+              const saved = await pgClientSaveVehicle(v, { metadataOnly: false });
+              savedList.push(saved);
+            }
+            const cleanSaved = dedupeVehicles(savedList).uniqueVehicles;
+            vehiclesRef.current = cleanSaved;
+            inventoryMetaRef.current = { initialized: true, updatedAt: Date.now() };
+            setVehicles(cleanSaved);
+          }
+
+          // Also mirror existing blog posts & Cloudinary preset into Neon if Neon doesn't have them yet
+          const existingBlogs = await pgClientFetchBlogs(true).catch(() => []);
+          if (existingBlogs.length === 0 && blogPosts.length > 0) {
+            for (const post of blogPosts) {
+              await pgClientSaveBlog(post).catch(() => {});
+            }
+          }
+          const existingPgMedia = await pgClientFetchMediaSettings().catch(() => null);
+          if (!existingPgMedia) {
+            const legacyMedia = await getMediaSettingsFromFirestore().catch(() => null);
+            if (legacyMedia) {
+              await pgClientSaveMediaSettings(legacyMedia).catch(() => {});
+            }
+          }
+
+          cloudInitializedRef.current = true;
+          setCloudInitialized(true);
+        } catch {
+          hasAutoSyncedRef.current = false;
+        }
+      })();
+      return;
+    }
+
+    if (vehiclesRef.current.length === 0) {
       return;
     }
     hasAutoSyncedRef.current = true;
@@ -481,11 +674,27 @@ export default function App() {
       .catch(() => {
         hasAutoSyncedRef.current = false;
       });
-  }, [isFirebaseAdmin, cloudLoaded, cloudInitialized]);
+  }, [dbStatusChecked, isPostgresMode, isFirebaseAdmin, cloudLoaded, cloudInitialized]);
 
-  // Real-time Firestore subscription for Blog Posts
+  // Blog Posts subscription / fetch
   useEffect(() => {
-    if (!firebaseAuthReady) return;
+    if (!dbStatusChecked || !firebaseAuthReady) return;
+    if (isPostgresMode) {
+      let cancelled = false;
+      pgClientFetchBlogs(isFirebaseAdmin)
+        .then((posts) => {
+          if (cancelled) return;
+          if (posts.length > 0) {
+            hadCloudBlogsRef.current = true;
+            setBlogPosts(posts);
+          }
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const unsub = subscribeBlogPosts(isFirebaseAdmin, (posts) => {
       if (posts.length > 0) {
         hadCloudBlogsRef.current = true;
@@ -495,10 +704,30 @@ export default function App() {
       }
     });
     return () => unsub();
-  }, [firebaseAuthReady, isFirebaseAdmin]);
+  }, [dbStatusChecked, isPostgresMode, firebaseAuthReady, isFirebaseAdmin]);
 
-  // Real-time Firestore subscription for Chassis Reports
+  // Chassis Reports subscription / fetch
   useEffect(() => {
+    if (!dbStatusChecked) return;
+    if (isPostgresMode) {
+      let cancelled = false;
+      pgClientFetchChassisReports()
+        .then((reports) => {
+          if (cancelled || reports.length === 0) return;
+          setChassisReports(() => {
+            const cloudIds = new Set(reports.map((r) => r.id));
+            const mergedDefaults = INITIAL_CHASSIS_REPORTS.filter(
+              (r) => !cloudIds.has(r.id)
+            );
+            return [...reports, ...mergedDefaults];
+          });
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const unsub = subscribeChassisReports((reports) => {
       if (reports.length === 0) return;
       setChassisReports(() => {
@@ -510,16 +739,35 @@ export default function App() {
       });
     });
     return () => unsub();
-  }, []);
+  }, [dbStatusChecked, isPostgresMode]);
 
-  // Real-time Firestore subscription for Admin Buyer Inquiries (strictly admin-only)
+  // Admin Buyer Inquiries subscription / fetch (strictly admin-only)
   useEffect(() => {
-    if (!isFirebaseAdmin) return;
+    if (!dbStatusChecked || !isFirebaseAdmin) return;
+    if (isPostgresMode) {
+      let cancelled = false;
+      const loadPgQueries = () => {
+        pgClientFetchQueries()
+          .then((cloudQueries) => {
+            if (!cancelled) {
+              setQueries(cloudQueries);
+            }
+          })
+          .catch(() => {});
+      };
+      loadPgQueries();
+      const timer = window.setInterval(loadPgQueries, 30000);
+      return () => {
+        cancelled = true;
+        window.clearInterval(timer);
+      };
+    }
+
     const unsub = subscribeAdminQueries((cloudQueries) => {
       setQueries(cloudQueries);
     });
     return () => unsub();
-  }, [isFirebaseAdmin]);
+  }, [dbStatusChecked, isPostgresMode, isFirebaseAdmin]);
 
   useEffect(() => {
     try {
@@ -870,9 +1118,15 @@ export default function App() {
     };
 
     setQueries((prev) => [newQuery, ...prev]);
-    void createQueryInFirestore(newQuery).catch(() => {
-      // Fallback kept locally if offline
-    });
+    if (isPostgresModeRef.current) {
+      void pgClientCreateQuery(newQuery).catch(() => {
+        // Fallback kept locally if offline
+      });
+    } else {
+      void createQueryInFirestore(newQuery).catch(() => {
+        // Fallback kept locally if offline
+      });
+    }
     return newQuery;
   };
 
@@ -889,16 +1143,16 @@ export default function App() {
     }
     const lower = inner.toLowerCase();
     if (lower.includes('resource-exhausted') || lower.includes('quota')) {
-      return 'Cloud database write limit was temporarily reached. Wait a moment and retry.';
+      return 'Daily database write limit reached. Connect Neon PostgreSQL (DATABASE_URL) in secrets/env vars or Cloudinary Unsigned CDN in Manage Stock.';
     }
-    if (lower.includes('permission') || lower.includes('insufficient')) {
-      return 'Permission denied by Firestore rules. Confirm you are signed in with an authorized Owner or Employee account and try again.';
+    if (lower.includes('permission') || lower.includes('insufficient') || lower.includes('401')) {
+      return 'Permission denied. Confirm you are signed in with an authorized Owner or Employee account and try again.';
     }
     if (lower.includes('maximum') && lower.includes('size')) {
-      return 'Vehicle photos exceeded document size limits. Try removing 1-2 oversized photos and save again.';
+      return 'Vehicle photos exceeded request size limits. Try removing 1-2 oversized photos and save again.';
     }
     if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network')) {
-      return 'No internet connection or Firestore is unreachable right now. Check your connection and try again.';
+      return 'No internet connection or database is unreachable right now. Check your connection and try again.';
     }
     return inner || fallback;
   };
@@ -1002,6 +1256,16 @@ export default function App() {
           ...prev.filter((v) => v.id !== normalizedVehicle.id),
         ]).uniqueVehicles,
       async (nextVehicles) => {
+        if (isPostgresModeRef.current) {
+          if (!cloudInitializedRef.current) {
+            for (const v of nextVehicles) {
+              await pgClientSaveVehicle(v, { metadataOnly: false });
+            }
+          } else {
+            await pgClientSaveVehicle(normalizedVehicle, { metadataOnly: false });
+          }
+          return;
+        }
         if (!cloudInitializedRef.current) {
           await syncLocalInventoryToCloud(nextVehicles);
         } else {
@@ -1031,6 +1295,18 @@ export default function App() {
           )
         ).uniqueVehicles,
       async (nextVehicles) => {
+        if (isPostgresModeRef.current) {
+          if (!cloudInitializedRef.current) {
+            for (const v of nextVehicles) {
+              await pgClientSaveVehicle(v, { metadataOnly: false });
+            }
+          } else {
+            await pgClientSaveVehicle(normalizedVehicle, {
+              metadataOnly: options?.metadataOnly === true,
+            });
+          }
+          return;
+        }
         if (!cloudInitializedRef.current) {
           await syncLocalInventoryToCloud(nextVehicles);
         } else if (options?.metadataOnly) {
@@ -1048,6 +1324,16 @@ export default function App() {
     return persistNextVehicles(
       (prev) => prev.filter((v) => v.id !== vehicleId),
       async (nextVehicles) => {
+        if (isPostgresModeRef.current) {
+          if (!cloudInitializedRef.current) {
+            for (const v of nextVehicles) {
+              await pgClientSaveVehicle(v, { metadataOnly: false });
+            }
+          } else {
+            await pgClientDeleteVehicle(vehicleId);
+          }
+          return;
+        }
         if (!cloudInitializedRef.current) {
           await syncLocalInventoryToCloud(nextVehicles);
         } else {
@@ -1070,6 +1356,16 @@ export default function App() {
     return persistNextVehicles(
       (prev) => prev.filter((v) => !idSet.has(v.id)),
       async (nextVehicles) => {
+        if (isPostgresModeRef.current) {
+          if (!cloudInitializedRef.current) {
+            for (const v of nextVehicles) {
+              await pgClientSaveVehicle(v, { metadataOnly: false });
+            }
+          } else {
+            await pgClientBulkDeleteVehicles(vehicleIds);
+          }
+          return;
+        }
         if (!cloudInitializedRef.current) {
           await syncLocalInventoryToCloud(nextVehicles);
         } else {
@@ -1090,7 +1386,10 @@ export default function App() {
   const handleClearAllVehicles = (): Promise<PersistResult> => {
     return persistNextVehicles(
       () => [],
-      () => clearAllVehiclesFromFirestore()
+      () =>
+        isPostgresModeRef.current
+          ? pgClientClearVehicles()
+          : clearAllVehiclesFromFirestore()
     ).then((res) => {
       if (res.savedToServer) {
         setInquiryList([]);
@@ -1113,21 +1412,33 @@ export default function App() {
       )
     );
     if (isFirebaseAdminRef.current) {
-      void updateQueryInFirestore(queryId, status, adminNote).catch(() => {});
+      if (isPostgresModeRef.current) {
+        void pgClientUpdateQueryStatus(queryId, status, adminNote).catch(() => {});
+      } else {
+        void updateQueryInFirestore(queryId, status, adminNote).catch(() => {});
+      }
     }
   };
 
   const handleDeleteQuery = (queryId: string) => {
     setQueries((prev) => prev.filter((q) => q.id !== queryId));
     if (isFirebaseAdminRef.current) {
-      void deleteQueryFromFirestore(queryId).catch(() => {});
+      if (isPostgresModeRef.current) {
+        void pgClientDeleteQuery(queryId).catch(() => {});
+      } else {
+        void deleteQueryFromFirestore(queryId).catch(() => {});
+      }
     }
   };
 
   const handleClearAllQueries = () => {
     setQueries([]);
     if (isFirebaseAdminRef.current) {
-      void clearAllQueriesFromFirestore().catch(() => {});
+      if (isPostgresModeRef.current) {
+        void pgClientClearQueries().catch(() => {});
+      } else {
+        void clearAllQueriesFromFirestore().catch(() => {});
+      }
     }
   };
 
@@ -1716,7 +2027,11 @@ export default function App() {
                 onAddChassisReport={(rep) => {
                   setChassisReports((prev) => [rep, ...prev]);
                   if (isFirebaseAdminRef.current) {
-                    void saveChassisReportToFirestore(rep).catch(() => {});
+                    if (isPostgresModeRef.current) {
+                      void pgClientSaveChassisReport(rep).catch(() => {});
+                    } else {
+                      void saveChassisReportToFirestore(rep).catch(() => {});
+                    }
                   }
                 }}
                 onNavigate={navigate}
@@ -1830,6 +2145,7 @@ export default function App() {
             isFirebaseAdmin={isFirebaseAdmin}
             isSuperAdmin={isSuperAdmin}
             isPrimaryOwner={isPrimaryOwner}
+            isPostgresMode={isPostgresMode}
             cloudDuplicateCount={cloudDuplicateIds.length}
             currentUser={staffUser}
             onPurgeDuplicateCloudDocs={handlePurgeDuplicateCloudDocs}
@@ -1846,7 +2162,11 @@ export default function App() {
               setBlogPosts((prev) => [post, ...prev]);
               if (isFirebaseAdminRef.current) {
                 try {
-                  await saveBlogPostToFirestore(post);
+                  if (isPostgresModeRef.current) {
+                    await pgClientSaveBlog(post);
+                  } else {
+                    await saveBlogPostToFirestore(post);
+                  }
                   return { savedToServer: true, savedToDevice: true };
                 } catch (err) {
                   return {
@@ -1855,7 +2175,7 @@ export default function App() {
                     error:
                       err instanceof Error
                         ? err.message
-                        : 'Could not sync blog post to Firestore.',
+                        : 'Could not sync blog post to live database.',
                   };
                 }
               }
@@ -1868,7 +2188,11 @@ export default function App() {
               );
               if (isFirebaseAdminRef.current) {
                 try {
-                  await saveBlogPostToFirestore(updated);
+                  if (isPostgresModeRef.current) {
+                    await pgClientSaveBlog(updated);
+                  } else {
+                    await saveBlogPostToFirestore(updated);
+                  }
                   return { savedToServer: true, savedToDevice: true };
                 } catch (err) {
                   return {
@@ -1877,7 +2201,7 @@ export default function App() {
                     error:
                       err instanceof Error
                         ? err.message
-                        : 'Could not sync updated blog post to Firestore.',
+                        : 'Could not sync updated blog post to live database.',
                   };
                 }
               }
@@ -1887,14 +2211,22 @@ export default function App() {
               hadCloudBlogsRef.current = true;
               setBlogPosts((prev) => prev.filter((p) => p.id !== id));
               if (isFirebaseAdminRef.current) {
-                void deleteBlogPostFromFirestore(id).catch(() => {});
+                if (isPostgresModeRef.current) {
+                  void pgClientDeleteBlog(id).catch(() => {});
+                } else {
+                  void deleteBlogPostFromFirestore(id).catch(() => {});
+                }
               }
             }}
             onClearAllBlogPosts={() => {
               hadCloudBlogsRef.current = true;
               setBlogPosts([]);
               if (isFirebaseAdminRef.current) {
-                void clearAllBlogPostsFromFirestore().catch(() => {});
+                if (isPostgresModeRef.current) {
+                  void pgClientClearBlogs().catch(() => {});
+                } else {
+                  void clearAllBlogPostsFromFirestore().catch(() => {});
+                }
               }
             }}
             onViewBlogPost={(post) =>

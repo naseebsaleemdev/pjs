@@ -2,6 +2,50 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import firebaseConfig from '../firebase-applet-config.json' with { type: 'json' };
+import {
+  isPostgresConfigured,
+  pgBulkDeleteVehicles,
+  pgClearAllVehicles,
+  pgClearBlogPosts,
+  pgClearQueries,
+  pgCreateQuery,
+  pgDeleteAdmin,
+  pgDeleteBlogPost,
+  pgDeleteMediaSettings,
+  pgDeleteQuery,
+  pgDeleteStaffInvite,
+  pgDeleteVehicle,
+  pgFindAuthorizedStaffProfile,
+  pgGetBlogPosts,
+  pgGetChassisReports,
+  pgGetInventorySnapshot,
+  pgGetMediaSettings,
+  pgGetQueries,
+  pgGetVehiclePhotos,
+  pgListAdmins,
+  pgListStaffInvites,
+  pgSaveMediaSettings,
+  pgUpdateAdmin,
+  pgUpdateQueryStatus,
+  pgUpdateStaffInvite,
+  pgUpdateVehicleGallery,
+  pgUpsertAdmin,
+  pgUpsertBlogPost,
+  pgUpsertChassisReport,
+  pgUpsertStaffInvite,
+  pgUpsertVehicle,
+  type PgAdminUserRecord,
+} from './pgStore.ts';
+
+const PRIMARY_OWNER_EMAIL = 'prosigtechnologies@gmail.com';
+const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
+const FIREBASE_JWKS = createRemoteJWKSet(
+  new URL(
+    'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'
+  )
+);
 
 export interface StoredStaffUser {
   id: string;
@@ -227,22 +271,132 @@ async function readJsonBody(req: AdminRequest): Promise<Record<string, unknown>>
   }
 }
 
+function extractBearerToken(req: IncomingMessage): string {
+  const authHeader =
+    typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+  return authHeader.startsWith('Bearer ')
+    ? authHeader.slice('Bearer '.length).trim()
+    : '';
+}
+
+async function verifyFirebaseIdToken(token: string): Promise<{
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+  name: string;
+} | null> {
+  if (!token || token.split('.').length !== 3) return null;
+  try {
+    const { payload } = await jwtVerify(token, FIREBASE_JWKS, {
+      issuer: `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`,
+      audience: FIREBASE_PROJECT_ID,
+    });
+    const uid = typeof payload.sub === 'string' ? payload.sub : '';
+    if (!uid) return null;
+    return {
+      uid,
+      email: typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '',
+      emailVerified: payload.email_verified === true,
+      name: typeof payload.name === 'string' ? payload.name : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+interface AuthorizedActor {
+  uid: string;
+  email: string;
+  isPrimaryOwner: boolean;
+  isAdmin: boolean;
+  profile: PgAdminUserRecord | null;
+}
+
+async function resolveAuthorizedActor(
+  req: IncomingMessage
+): Promise<AuthorizedActor | null> {
+  const token = extractBearerToken(req);
+  if (!token) return null;
+
+  const session = verifyToken(token);
+  if (session) {
+    const email = session.email.trim().toLowerCase();
+    return {
+      uid: session.userId,
+      email,
+      isPrimaryOwner: email === PRIMARY_OWNER_EMAIL,
+      isAdmin: true,
+      profile: {
+        uid: session.userId,
+        email,
+        fullName: 'Portal Administrator',
+        role:
+          session.role === 'Super Admin' ||
+          session.role === 'Export Coordinator' ||
+          session.role === 'Blog Editor'
+            ? session.role
+            : 'Super Admin',
+        portDesk: 'Yokohama HQ',
+      },
+    };
+  }
+
+  const fb = await verifyFirebaseIdToken(token);
+  if (!fb) return null;
+
+  if (fb.email === PRIMARY_OWNER_EMAIL && fb.emailVerified) {
+    return {
+      uid: fb.uid,
+      email: fb.email,
+      isPrimaryOwner: true,
+      isAdmin: true,
+      profile: {
+        uid: fb.uid,
+        email: fb.email,
+        fullName: fb.name || 'Primary Owner',
+        role: 'Super Admin',
+        portDesk: 'Yokohama HQ · Owner',
+      },
+    };
+  }
+
+  if (isPostgresConfigured()) {
+    const profile = await pgFindAuthorizedStaffProfile(
+      fb.uid,
+      fb.email,
+      fb.emailVerified
+    );
+    return {
+      uid: fb.uid,
+      email: fb.email,
+      isPrimaryOwner: false,
+      isAdmin: profile !== null,
+      profile,
+    };
+  }
+
+  return {
+    uid: fb.uid,
+    email: fb.email,
+    isPrimaryOwner: false,
+    isAdmin: false,
+    profile: null,
+  };
+}
+
 function normalizeRoutePath(rawUrl: string | undefined): string {
   const pathOnly = (rawUrl || '/').split('?')[0].replace(/\/+$/, '') || '/';
-  if (pathOnly === '/api/location' || pathOnly === '/location') {
-    return '/location';
-  }
-  if (pathOnly === '/api/inventory' || pathOnly === '/inventory') {
-    return '/inventory';
-  }
-  if (pathOnly.startsWith('/api/inventory/')) {
-    return pathOnly.slice('/api'.length);
-  }
   if (pathOnly.startsWith('/api/admin')) {
     return pathOnly.slice('/api/admin'.length) || '/';
   }
   if (pathOnly.startsWith('/admin')) {
     return pathOnly.slice('/admin'.length) || '/';
+  }
+  if (pathOnly.startsWith('/api/')) {
+    return pathOnly.slice('/api'.length) || '/';
+  }
+  if (pathOnly === '/api') {
+    return '/';
   }
   return pathOnly;
 }
@@ -300,16 +454,72 @@ export async function handleAdminRequest(
       return;
     }
 
+    if (method === 'GET' && routePath === '/db-status') {
+      const pgReady = isPostgresConfigured();
+      if (!pgReady) {
+        sendJson(res, 200, {
+          postgresConfigured: false,
+          inventoryInitialized: false,
+        });
+        return;
+      }
+      try {
+        const snap = await pgGetInventorySnapshot();
+        sendJson(res, 200, {
+          postgresConfigured: true,
+          inventoryInitialized: snap.initialized,
+          vehicleCount: snap.vehicles.length,
+        });
+      } catch (err) {
+        console.error('PostgreSQL db-status error:', err);
+        sendJson(res, 500, {
+          postgresConfigured: true,
+          inventoryInitialized: false,
+          error: 'Could not connect to PostgreSQL database.',
+        });
+      }
+      return;
+    }
+
+    // Inventory endpoints (Neon PostgreSQL primary when DATABASE_URL is configured)
     if (routePath === '/inventory') {
       if (method === 'GET') {
+        if (isPostgresConfigured()) {
+          const snap = await pgGetInventorySnapshot();
+          sendJson(res, 200, snap);
+          return;
+        }
         const record = loadInventoryRecord();
         sendJson(res, 200, record);
         return;
       }
 
+      if (method === 'POST') {
+        if (!isPostgresConfigured()) {
+          sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+          return;
+        }
+        const actor = await resolveAuthorizedActor(req);
+        if (!actor?.isAdmin) {
+          sendJson(res, 401, { error: 'Authorized staff sign-in required.' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        const vehicle = body.vehicle as Record<string, unknown> | undefined;
+        if (!vehicle || typeof vehicle !== 'object') {
+          sendJson(res, 400, { error: 'Missing vehicle payload.' });
+          return;
+        }
+        const saved = await pgUpsertVehicle(vehicle, {
+          metadataOnly: body.metadataOnly === true,
+        });
+        sendJson(res, 200, { ok: true, vehicle: saved });
+        return;
+      }
+
       if (method === 'PUT') {
-        const session = extractBearerSession(req);
-        if (!session) {
+        const actor = await resolveAuthorizedActor(req);
+        if (!actor?.isAdmin) {
           sendJson(res, 401, { error: 'Staff authentication required to save inventory.' });
           return;
         }
@@ -318,12 +528,501 @@ export async function handleAdminRequest(
           sendJson(res, 400, { error: 'Request must include a vehicles array.' });
           return;
         }
+        if (isPostgresConfigured()) {
+          for (const item of body.vehicles) {
+            if (item && typeof item === 'object') {
+              await pgUpsertVehicle(item as Record<string, unknown>);
+            }
+          }
+          sendJson(res, 200, {
+            ok: true,
+            updatedAt: Date.now(),
+            count: body.vehicles.length,
+          });
+          return;
+        }
         const saved = saveInventoryRecord(body.vehicles);
         sendJson(res, 200, {
           ok: true,
           updatedAt: saved.updatedAt,
           count: saved.vehicles.length,
         });
+        return;
+      }
+    }
+
+    if (routePath === '/inventory/bulk-delete' && method === 'POST') {
+      if (!isPostgresConfigured()) {
+        sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+        return;
+      }
+      const actor = await resolveAuthorizedActor(req);
+      if (!actor?.isAdmin) {
+        sendJson(res, 401, { error: 'Authorized staff sign-in required.' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+      await pgBulkDeleteVehicles(ids);
+      sendJson(res, 200, { ok: true, deletedCount: ids.length });
+      return;
+    }
+
+    if (routePath === '/inventory/clear' && method === 'POST') {
+      if (!isPostgresConfigured()) {
+        sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+        return;
+      }
+      const actor = await resolveAuthorizedActor(req);
+      if (!actor?.isAdmin) {
+        sendJson(res, 401, { error: 'Authorized staff sign-in required.' });
+        return;
+      }
+      await pgClearAllVehicles();
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (routePath.startsWith('/inventory/')) {
+      const rest = routePath.slice('/inventory/'.length);
+      const parts = rest.split('/').filter(Boolean);
+      const vehicleId = parts[0] ? decodeURIComponent(parts[0]) : '';
+
+      if (parts.length === 2 && parts[1] === 'photos') {
+        if (!isPostgresConfigured()) {
+          sendJson(res, 200, { photos: [] });
+          return;
+        }
+        if (method === 'GET') {
+          const photos = await pgGetVehiclePhotos(vehicleId);
+          sendJson(res, 200, { photos });
+          return;
+        }
+        if (method === 'PUT') {
+          const actor = await resolveAuthorizedActor(req);
+          if (!actor?.isAdmin) {
+            sendJson(res, 401, { error: 'Authorized staff sign-in required.' });
+            return;
+          }
+          const body = await readJsonBody(req);
+          const photos = Array.isArray(body.photos) ? body.photos.map(String) : [];
+          const append = body.append === true;
+          const savedPhotos = await pgUpdateVehicleGallery(vehicleId, photos, append);
+          sendJson(res, 200, { ok: true, count: savedPhotos.length });
+          return;
+        }
+      }
+
+      if (parts.length === 1 && method === 'DELETE') {
+        if (!isPostgresConfigured()) {
+          sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+          return;
+        }
+        const actor = await resolveAuthorizedActor(req);
+        if (!actor?.isAdmin) {
+          sendJson(res, 401, { error: 'Authorized staff sign-in required.' });
+          return;
+        }
+        await pgDeleteVehicle(vehicleId);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+    }
+
+    // Blog Posts
+    if (routePath === '/blogs') {
+      if (!isPostgresConfigured()) {
+        sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+        return;
+      }
+      if (method === 'GET') {
+        const actor = await resolveAuthorizedActor(req);
+        const posts = await pgGetBlogPosts(Boolean(actor?.isAdmin));
+        sendJson(res, 200, { posts });
+        return;
+      }
+      if (method === 'POST') {
+        const actor = await resolveAuthorizedActor(req);
+        if (!actor?.isAdmin) {
+          sendJson(res, 401, { error: 'Authorized staff sign-in required.' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        const post = body.post as Record<string, unknown> | undefined;
+        if (!post || typeof post !== 'object') {
+          sendJson(res, 400, { error: 'Missing blog post payload.' });
+          return;
+        }
+        await pgUpsertBlogPost(post);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+    }
+
+    if (routePath === '/blogs/clear' && method === 'POST') {
+      if (!isPostgresConfigured()) {
+        sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+        return;
+      }
+      const actor = await resolveAuthorizedActor(req);
+      if (!actor?.isAdmin) {
+        sendJson(res, 401, { error: 'Authorized staff sign-in required.' });
+        return;
+      }
+      await pgClearBlogPosts();
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (routePath.startsWith('/blogs/') && method === 'DELETE') {
+      if (!isPostgresConfigured()) {
+        sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+        return;
+      }
+      const actor = await resolveAuthorizedActor(req);
+      if (!actor?.isAdmin) {
+        sendJson(res, 401, { error: 'Authorized staff sign-in required.' });
+        return;
+      }
+      const postId = decodeURIComponent(routePath.slice('/blogs/'.length));
+      await pgDeleteBlogPost(postId);
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // Buyer Inquiries (Public POST create, Admin-only GET/PATCH/DELETE)
+    if (routePath === '/queries') {
+      if (!isPostgresConfigured()) {
+        sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+        return;
+      }
+      if (method === 'GET') {
+        const actor = await resolveAuthorizedActor(req);
+        if (!actor?.isAdmin) {
+          sendJson(res, 401, { error: 'Authorized staff sign-in required.' });
+          return;
+        }
+        const queries = await pgGetQueries();
+        sendJson(res, 200, { queries });
+        return;
+      }
+      if (method === 'POST') {
+        const body = await readJsonBody(req);
+        const queryObj = body.query as Record<string, unknown> | undefined;
+        if (
+          !queryObj ||
+          typeof queryObj !== 'object' ||
+          typeof queryObj.buyerName !== 'string' ||
+          !queryObj.buyerName.trim() ||
+          typeof queryObj.phoneWhatsApp !== 'string' ||
+          !queryObj.phoneWhatsApp.trim()
+        ) {
+          sendJson(res, 400, { error: 'Buyer name and WhatsApp/phone are required.' });
+          return;
+        }
+        await pgCreateQuery(queryObj);
+        sendJson(res, 201, { ok: true });
+        return;
+      }
+    }
+
+    if (routePath === '/queries/clear' && method === 'POST') {
+      if (!isPostgresConfigured()) {
+        sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+        return;
+      }
+      const actor = await resolveAuthorizedActor(req);
+      if (!actor?.isAdmin) {
+        sendJson(res, 401, { error: 'Authorized staff sign-in required.' });
+        return;
+      }
+      await pgClearQueries();
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (routePath.startsWith('/queries/')) {
+      if (!isPostgresConfigured()) {
+        sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+        return;
+      }
+      const actor = await resolveAuthorizedActor(req);
+      if (!actor?.isAdmin) {
+        sendJson(res, 401, { error: 'Authorized staff sign-in required.' });
+        return;
+      }
+      const queryId = decodeURIComponent(routePath.slice('/queries/'.length));
+      if (method === 'PATCH') {
+        const body = await readJsonBody(req);
+        const status =
+          body.status === 'Proforma Sent' || body.status === 'Completed'
+            ? body.status
+            : 'New';
+        const adminNote =
+          typeof body.adminNote === 'string' ? body.adminNote : undefined;
+        await pgUpdateQueryStatus(queryId, status, adminNote);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+      if (method === 'DELETE') {
+        await pgDeleteQuery(queryId);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+    }
+
+    // Chassis Reports
+    if (routePath === '/chassis') {
+      if (!isPostgresConfigured()) {
+        sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+        return;
+      }
+      if (method === 'GET') {
+        const reports = await pgGetChassisReports();
+        sendJson(res, 200, { reports });
+        return;
+      }
+      if (method === 'POST') {
+        const actor = await resolveAuthorizedActor(req);
+        if (!actor?.isAdmin) {
+          sendJson(res, 401, { error: 'Authorized staff sign-in required.' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        const report = body.report as Record<string, unknown> | undefined;
+        if (!report || typeof report !== 'object') {
+          sendJson(res, 400, { error: 'Missing chassis report payload.' });
+          return;
+        }
+        await pgUpsertChassisReport(report);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+    }
+
+    // Cloudinary Media Settings (Admin-only)
+    if (routePath === '/media-settings') {
+      if (!isPostgresConfigured()) {
+        sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+        return;
+      }
+      const actor = await resolveAuthorizedActor(req);
+      if (!actor?.isAdmin) {
+        sendJson(res, 401, { error: 'Authorized staff sign-in required.' });
+        return;
+      }
+      if (method === 'GET') {
+        const settings = await pgGetMediaSettings();
+        sendJson(res, 200, { settings });
+        return;
+      }
+      if (method === 'PUT') {
+        const body = await readJsonBody(req);
+        const cloudName =
+          typeof body.cloudName === 'string' ? body.cloudName.trim().toLowerCase() : '';
+        const uploadPreset =
+          typeof body.uploadPreset === 'string' ? body.uploadPreset.trim() : '';
+        if (!/^[a-z0-9_-]+$/.test(cloudName) || !/^[a-zA-Z0-9_.-]+$/.test(uploadPreset)) {
+          sendJson(res, 400, { error: 'Invalid Cloudinary cloudName or uploadPreset.' });
+          return;
+        }
+        await pgSaveMediaSettings(cloudName, uploadPreset);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+      if (method === 'DELETE') {
+        await pgDeleteMediaSettings();
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+    }
+
+    // Staff Profile & Primary Owner RBAC (PostgreSQL)
+    if (routePath === '/staff/profile' && method === 'GET') {
+      const actor = await resolveAuthorizedActor(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Authentication required.' });
+        return;
+      }
+      sendJson(res, 200, {
+        authorized: actor.isAdmin,
+        isPrimaryOwner: actor.isPrimaryOwner,
+        profile: actor.profile,
+      });
+      return;
+    }
+
+    if (routePath === '/staff/admins') {
+      if (!isPostgresConfigured()) {
+        sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+        return;
+      }
+      const actor = await resolveAuthorizedActor(req);
+      if (!actor?.isPrimaryOwner) {
+        sendJson(res, 403, { error: 'Only Primary Store Owner can manage staff.' });
+        return;
+      }
+      if (method === 'GET') {
+        const admins = await pgListAdmins();
+        sendJson(res, 200, { admins });
+        return;
+      }
+      if (method === 'POST') {
+        const body = await readJsonBody(req);
+        const uid = typeof body.uid === 'string' ? body.uid.trim() : '';
+        const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+        const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
+        const role =
+          body.role === 'Super Admin' ||
+          body.role === 'Export Coordinator' ||
+          body.role === 'Blog Editor'
+            ? body.role
+            : 'Export Coordinator';
+        if (!uid || !email || !fullName) {
+          sendJson(res, 400, { error: 'uid, email, and fullName are required.' });
+          return;
+        }
+        await pgUpsertAdmin({
+          uid,
+          email,
+          ...(typeof body.username === 'string' && body.username.trim()
+            ? { username: body.username.trim().toLowerCase() }
+            : {}),
+          fullName,
+          role,
+          portDesk:
+            typeof body.portDesk === 'string' && body.portDesk.trim()
+              ? body.portDesk.trim()
+              : 'Yokohama Export Desk',
+        });
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+    }
+
+    if (routePath.startsWith('/staff/admins/')) {
+      if (!isPostgresConfigured()) {
+        sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+        return;
+      }
+      const actor = await resolveAuthorizedActor(req);
+      if (!actor?.isPrimaryOwner) {
+        sendJson(res, 403, { error: 'Only Primary Store Owner can manage staff.' });
+        return;
+      }
+      const targetUid = decodeURIComponent(routePath.slice('/staff/admins/'.length));
+      if (method === 'PATCH') {
+        const body = await readJsonBody(req);
+        const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
+        const role =
+          body.role === 'Super Admin' ||
+          body.role === 'Export Coordinator' ||
+          body.role === 'Blog Editor'
+            ? body.role
+            : 'Export Coordinator';
+        if (!fullName) {
+          sendJson(res, 400, { error: 'Staff full name is required.' });
+          return;
+        }
+        await pgUpdateAdmin(targetUid, {
+          fullName,
+          role,
+          portDesk: typeof body.portDesk === 'string' ? body.portDesk : undefined,
+        });
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+      if (method === 'DELETE') {
+        if (targetUid === actor.uid) {
+          sendJson(res, 400, { error: 'Cannot remove your own active session.' });
+          return;
+        }
+        await pgDeleteAdmin(targetUid);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+    }
+
+    if (routePath === '/staff/invites') {
+      if (!isPostgresConfigured()) {
+        sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+        return;
+      }
+      const actor = await resolveAuthorizedActor(req);
+      if (!actor?.isPrimaryOwner) {
+        sendJson(res, 403, { error: 'Only Primary Store Owner can manage invites.' });
+        return;
+      }
+      if (method === 'GET') {
+        const invites = await pgListStaffInvites();
+        sendJson(res, 200, { invites });
+        return;
+      }
+      if (method === 'POST') {
+        const body = await readJsonBody(req);
+        const id = typeof body.id === 'string' ? body.id.trim() : '';
+        const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+        const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
+        const role =
+          body.role === 'Super Admin' ||
+          body.role === 'Export Coordinator' ||
+          body.role === 'Blog Editor'
+            ? body.role
+            : 'Export Coordinator';
+        if (!id || !email || !fullName) {
+          sendJson(res, 400, { error: 'id, email, and fullName are required.' });
+          return;
+        }
+        await pgUpsertStaffInvite({
+          id,
+          email,
+          fullName,
+          role,
+          portDesk:
+            typeof body.portDesk === 'string' && body.portDesk.trim()
+              ? body.portDesk.trim()
+              : 'Yokohama Export Desk',
+        });
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+    }
+
+    if (routePath.startsWith('/staff/invites/')) {
+      if (!isPostgresConfigured()) {
+        sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+        return;
+      }
+      const actor = await resolveAuthorizedActor(req);
+      if (!actor?.isPrimaryOwner) {
+        sendJson(res, 403, { error: 'Only Primary Store Owner can manage invites.' });
+        return;
+      }
+      const inviteId = decodeURIComponent(routePath.slice('/staff/invites/'.length));
+      if (method === 'PATCH') {
+        const body = await readJsonBody(req);
+        const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
+        const role =
+          body.role === 'Super Admin' ||
+          body.role === 'Export Coordinator' ||
+          body.role === 'Blog Editor'
+            ? body.role
+            : 'Export Coordinator';
+        if (!fullName) {
+          sendJson(res, 400, { error: 'Staff full name is required.' });
+          return;
+        }
+        await pgUpdateStaffInvite(inviteId, {
+          fullName,
+          role,
+          portDesk: typeof body.portDesk === 'string' ? body.portDesk : undefined,
+        });
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+      if (method === 'DELETE') {
+        await pgDeleteStaffInvite(inviteId);
+        sendJson(res, 200, { ok: true });
         return;
       }
     }

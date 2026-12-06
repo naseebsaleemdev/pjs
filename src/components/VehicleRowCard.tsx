@@ -12,7 +12,7 @@ import {
   Mail,
   Plus,
 } from 'lucide-react';
-import { fetchVehicleGalleryFromFirestore } from '../data/firebaseStore';
+import { fetchVehicleGallery } from '../data/firebaseStore';
 import { calculateVehicleCif } from '../data/ports';
 import {
   DestinationPort,
@@ -265,7 +265,7 @@ export function VehicleRowCard({
     }
     fetchedOnceRef.current = true;
     try {
-      const cloudPhotos = await fetchVehicleGalleryFromFirestore(vehicle.id);
+      const cloudPhotos = await fetchVehicleGallery(vehicle.id);
       if (cloudPhotos.length > 0) {
         const capped = cloudPhotos.slice(0, MAX_VEHICLE_GALLERY_PHOTOS);
         setFetchedPhotos(capped);

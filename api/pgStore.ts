@@ -1,0 +1,758 @@
+import { Pool } from 'pg';
+
+declare global {
+  var _pjsNeonPool: Pool | undefined;
+  var _pjsNeonPoolUrl: string | undefined;
+  var _pjsNeonSchemaReady: Promise<void> | undefined;
+}
+
+export function isPostgresConfigured(): boolean {
+  const url = String(process.env.DATABASE_URL || '').trim();
+  return /^postgres(ql)?:\/\//i.test(url);
+}
+
+function buildPgConnectionConfig(rawUrl: string): {
+  connectionString: string;
+  ssl?: { rejectUnauthorized: boolean };
+} {
+  try {
+    const parsed = new URL(rawUrl);
+    // Avoid channel_binding=require issues on older libpq/pg-connection-string versions while keeping TLS enabled
+    parsed.searchParams.delete('channel_binding');
+    const sslMode = (parsed.searchParams.get('sslmode') || '').toLowerCase();
+    const needsSsl =
+      sslMode === 'require' ||
+      sslMode === 'verify-ca' ||
+      sslMode === 'verify-full' ||
+      parsed.hostname.includes('neon.tech') ||
+      parsed.hostname.includes('supabase');
+    return {
+      connectionString: parsed.toString(),
+      ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+    };
+  } catch {
+    return {
+      connectionString: rawUrl,
+      ssl: { rejectUnauthorized: false },
+    };
+  }
+}
+
+export function getPgPool(): Pool {
+  const rawUrl = String(process.env.DATABASE_URL || '').trim();
+  if (!isPostgresConfigured()) {
+    throw new Error('DATABASE_URL is not configured.');
+  }
+  if (!globalThis._pjsNeonPool || globalThis._pjsNeonPoolUrl !== rawUrl) {
+    const cfg = buildPgConnectionConfig(rawUrl);
+    globalThis._pjsNeonPool = new Pool({
+      connectionString: cfg.connectionString,
+      ...(cfg.ssl ? { ssl: cfg.ssl } : {}),
+      max: 10,
+      connectionTimeoutMillis: 15000,
+      idleTimeoutMillis: 30000,
+    });
+    globalThis._pjsNeonPoolUrl = rawUrl;
+    globalThis._pjsNeonSchemaReady = undefined;
+    globalThis._pjsNeonPool.on('error', (err) => {
+      console.error('Unexpected idle PostgreSQL client error:', err);
+    });
+  }
+  return globalThis._pjsNeonPool;
+}
+
+export async function ensurePgSchema(): Promise<void> {
+  const pool = getPgPool();
+  if (!globalThis._pjsNeonSchemaReady) {
+    globalThis._pjsNeonSchemaReady = (async () => {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS pg_vehicles (
+          id TEXT PRIMARY KEY,
+          stock_no TEXT NOT NULL,
+          data JSONB NOT NULL,
+          gallery JSONB NOT NULL DEFAULT '[]'::jsonb,
+          sort_ts BIGINT NOT NULL DEFAULT 0,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS pg_portal_settings (
+          key TEXT PRIMARY KEY,
+          value JSONB NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS pg_blog_posts (
+          id TEXT PRIMARY KEY,
+          slug TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'Published',
+          data JSONB NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS pg_queries (
+          id TEXT PRIMARY KEY,
+          status TEXT NOT NULL DEFAULT 'New',
+          data JSONB NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS pg_chassis_reports (
+          id TEXT PRIMARY KEY,
+          chassis_no TEXT NOT NULL,
+          data JSONB NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS pg_admins (
+          uid TEXT PRIMARY KEY,
+          email TEXT NOT NULL,
+          username TEXT,
+          full_name TEXT NOT NULL,
+          role TEXT NOT NULL DEFAULT 'Export Coordinator',
+          port_desk TEXT NOT NULL DEFAULT 'Yokohama Export Desk',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS pg_staff_invites (
+          id TEXT PRIMARY KEY,
+          email TEXT NOT NULL,
+          full_name TEXT NOT NULL,
+          role TEXT NOT NULL DEFAULT 'Export Coordinator',
+          port_desk TEXT NOT NULL DEFAULT 'Yokohama Export Desk',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+    })().catch((err) => {
+      globalThis._pjsNeonSchemaReady = undefined;
+      throw err;
+    });
+  }
+  await globalThis._pjsNeonSchemaReady;
+}
+
+export function sanitizePgId(raw: string): string {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '-');
+  return (cleaned || `item-${Date.now()}`).slice(0, 128);
+}
+
+function extractSortTs(id: string): number {
+  const tail = String(id || '').split('-').pop() || '';
+  const num = Number(tail);
+  return Number.isFinite(num) && num > 0 ? Math.round(num) : Date.now();
+}
+
+function buildCompactVehicleForList(
+  rawVehicle: Record<string, unknown>,
+  safeId: string,
+  fullGallery: string[]
+): Record<string, unknown> {
+  const cover =
+    fullGallery[0] ||
+    (typeof rawVehicle.imageUrl === 'string' ? rawVehicle.imageUrl : '') ||
+    '';
+  const allLightUrls =
+    fullGallery.length > 0 &&
+    fullGallery.every((u) => !u.startsWith('data:image/') && u.length <= 1500);
+
+  // Keep CDN URLs inline completely; for inline Base64 data URIs, keep first 3 previews inline and serve full 30 via /photos endpoint
+  const listGallery = allLightUrls ? fullGallery : fullGallery.slice(0, 3);
+
+  return {
+    ...rawVehicle,
+    id: safeId,
+    imageUrl: cover,
+    galleryImages: listGallery,
+    photoCount: fullGallery.length > 0 ? fullGallery.length : cover ? 1 : 0,
+  };
+}
+
+export async function pgGetInventorySnapshot(): Promise<{
+  initialized: boolean;
+  updatedAt: number;
+  vehicles: Record<string, unknown>[];
+}> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const [settingRes, vehiclesRes] = await Promise.all([
+    pool.query(`SELECT value FROM pg_portal_settings WHERE key = $1 LIMIT 1`, [
+      'inventory',
+    ]),
+    pool.query(
+      `SELECT id, data, EXTRACT(EPOCH FROM updated_at) * 1000 AS ts_ms
+       FROM pg_vehicles
+       ORDER BY sort_ts DESC, updated_at DESC`
+    ),
+  ]);
+
+  const initialized = Boolean(settingRes.rows[0]?.value?.initialized === true);
+  const vehicles = vehiclesRes.rows.map((r) => r.data as Record<string, unknown>);
+  const latestTs =
+    vehiclesRes.rows.reduce(
+      (max, r) => Math.max(max, Number(r.ts_ms) || 0),
+      0
+    ) || Date.now();
+
+  return {
+    initialized,
+    updatedAt: latestTs,
+    vehicles,
+  };
+}
+
+export async function pgGetVehiclePhotos(vehicleId: string): Promise<string[]> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const safeId = sanitizePgId(vehicleId);
+  const res = await pool.query(
+    `SELECT gallery FROM pg_vehicles WHERE id = $1 LIMIT 1`,
+    [safeId]
+  );
+  const raw = res.rows[0]?.gallery;
+  return Array.isArray(raw) ? raw.map(String).filter(Boolean) : [];
+}
+
+export async function pgUpsertVehicle(
+  vehicle: Record<string, unknown>,
+  options?: { metadataOnly?: boolean }
+): Promise<Record<string, unknown>> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const safeId = sanitizePgId(String(vehicle.id || `pjv-${Date.now()}`));
+  const stockNo = String(vehicle.stockNo || 'PJV-UNIT').trim().slice(0, 40);
+  const sortTs = extractSortTs(safeId);
+
+  if (options?.metadataOnly) {
+    const existingRes = await pool.query(
+      `SELECT data, gallery FROM pg_vehicles WHERE id = $1 LIMIT 1`,
+      [safeId]
+    );
+    if (existingRes.rows.length > 0) {
+      const existingGalleryRaw = existingRes.rows[0].gallery;
+      const existingGallery = Array.isArray(existingGalleryRaw)
+        ? existingGalleryRaw.map(String).filter(Boolean)
+        : [];
+      const existingData = existingRes.rows[0].data as Record<string, unknown>;
+      const merged = buildCompactVehicleForList(
+        {
+          ...vehicle,
+          imageUrl: existingData.imageUrl || vehicle.imageUrl || '',
+        },
+        safeId,
+        existingGallery
+      );
+      await pool.query(
+        `UPDATE pg_vehicles
+         SET stock_no = $2, data = $3::jsonb, updated_at = NOW()
+         WHERE id = $1`,
+        [safeId, stockNo, JSON.stringify(merged)]
+      );
+      await pgMarkInventoryInitialized();
+      return { ...merged, galleryImages: existingGallery };
+    }
+  }
+
+  const rawGallery = Array.isArray(vehicle.galleryImages)
+    ? vehicle.galleryImages.map(String).filter(Boolean).slice(0, 30)
+    : typeof vehicle.imageUrl === 'string' && vehicle.imageUrl
+      ? [vehicle.imageUrl]
+      : [];
+
+  const compactData = buildCompactVehicleForList(vehicle, safeId, rawGallery);
+
+  await pool.query(
+    `INSERT INTO pg_vehicles (id, stock_no, data, gallery, sort_ts, updated_at)
+     VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, NOW())
+     ON CONFLICT (id) DO UPDATE SET
+       stock_no = EXCLUDED.stock_no,
+       data = EXCLUDED.data,
+       gallery = EXCLUDED.gallery,
+       updated_at = NOW()`,
+    [safeId, stockNo, JSON.stringify(compactData), JSON.stringify(rawGallery), sortTs]
+  );
+
+  await pgMarkInventoryInitialized();
+  return { ...compactData, galleryImages: rawGallery };
+}
+
+export async function pgUpdateVehicleGallery(
+  vehicleId: string,
+  photos: string[],
+  append = false
+): Promise<string[]> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const safeId = sanitizePgId(vehicleId);
+  const existingRes = await pool.query(
+    `SELECT data, gallery FROM pg_vehicles WHERE id = $1 LIMIT 1`,
+    [safeId]
+  );
+  if (existingRes.rows.length === 0) {
+    throw new Error('Vehicle record not found.');
+  }
+  const existingData = existingRes.rows[0].data as Record<string, unknown>;
+  const existingGallery = Array.isArray(existingRes.rows[0].gallery)
+    ? existingRes.rows[0].gallery.map(String).filter(Boolean)
+    : [];
+  const nextGallery = (append ? [...existingGallery, ...photos] : photos)
+    .map(String)
+    .filter(Boolean)
+    .slice(0, 30);
+
+  const nextCompact = buildCompactVehicleForList(existingData, safeId, nextGallery);
+  await pool.query(
+    `UPDATE pg_vehicles
+     SET data = $2::jsonb, gallery = $3::jsonb, updated_at = NOW()
+     WHERE id = $1`,
+    [safeId, JSON.stringify(nextCompact), JSON.stringify(nextGallery)]
+  );
+  return nextGallery;
+}
+
+export async function pgMarkInventoryInitialized(): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  await pool.query(
+    `INSERT INTO pg_portal_settings (key, value, updated_at)
+     VALUES ($1, $2::jsonb, NOW())
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+    ['inventory', JSON.stringify({ initialized: true })]
+  );
+}
+
+export async function pgDeleteVehicle(vehicleId: string): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const safeId = sanitizePgId(vehicleId);
+  await pool.query(`DELETE FROM pg_vehicles WHERE id = $1`, [safeId]);
+  await pgMarkInventoryInitialized();
+}
+
+export async function pgBulkDeleteVehicles(vehicleIds: string[]): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const cleanIds = vehicleIds.map((id) => sanitizePgId(id)).filter(Boolean);
+  if (cleanIds.length > 0) {
+    await pool.query(`DELETE FROM pg_vehicles WHERE id = ANY($1::text[])`, [cleanIds]);
+  }
+  await pgMarkInventoryInitialized();
+}
+
+export async function pgClearAllVehicles(): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  await pool.query(`DELETE FROM pg_vehicles`);
+  await pgMarkInventoryInitialized();
+}
+
+export async function pgGetBlogPosts(includeDrafts: boolean): Promise<Record<string, unknown>[]> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const res = includeDrafts
+    ? await pool.query(`SELECT data FROM pg_blog_posts ORDER BY updated_at DESC`)
+    : await pool.query(
+        `SELECT data FROM pg_blog_posts WHERE status = $1 ORDER BY updated_at DESC`,
+        ['Published']
+      );
+  return res.rows.map((r) => r.data as Record<string, unknown>);
+}
+
+export async function pgUpsertBlogPost(post: Record<string, unknown>): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const id = sanitizePgId(String(post.id || `blog-${Date.now()}`));
+  const slug = String(post.slug || id).trim().slice(0, 140);
+  const status = post.status === 'Draft' ? 'Draft' : 'Published';
+  const payload = { ...post, id, slug, status };
+  await pool.query(
+    `INSERT INTO pg_blog_posts (id, slug, status, data, updated_at)
+     VALUES ($1, $2, $3, $4::jsonb, NOW())
+     ON CONFLICT (id) DO UPDATE SET
+       slug = EXCLUDED.slug,
+       status = EXCLUDED.status,
+       data = EXCLUDED.data,
+       updated_at = NOW()`,
+    [id, slug, status, JSON.stringify(payload)]
+  );
+}
+
+export async function pgDeleteBlogPost(postId: string): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  await pool.query(`DELETE FROM pg_blog_posts WHERE id = $1`, [sanitizePgId(postId)]);
+}
+
+export async function pgClearBlogPosts(): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  await pool.query(`DELETE FROM pg_blog_posts`);
+}
+
+export async function pgGetQueries(): Promise<Record<string, unknown>[]> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const res = await pool.query(
+    `SELECT data FROM pg_queries ORDER BY created_at DESC LIMIT 250`
+  );
+  return res.rows.map((r) => r.data as Record<string, unknown>);
+}
+
+export async function pgCreateQuery(queryRecord: Record<string, unknown>): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const id = sanitizePgId(String(queryRecord.id || `q-${Date.now()}`));
+  const payload: Record<string, unknown> = {
+    id,
+    referenceId: String(queryRecord.referenceId || `PJV-${Date.now()}`).trim().slice(0, 40),
+    type: String(queryRecord.type || 'Vehicle Inquiry').slice(0, 60),
+    status: 'New',
+    buyerName: String(queryRecord.buyerName || 'Website Visitor').trim().slice(0, 120),
+    companyName: String(queryRecord.companyName || '').trim().slice(0, 160),
+    email: String(queryRecord.email || '').trim().slice(0, 160),
+    phoneWhatsApp: String(queryRecord.phoneWhatsApp || 'WhatsApp / Inquiry').trim().slice(0, 60),
+    destinationPort: String(queryRecord.destinationPort || 'To Be Confirmed').trim().slice(0, 120),
+    subject: String(queryRecord.subject || 'Export Vehicle Inquiry').trim().slice(0, 200),
+    vehicleRefs: Array.isArray(queryRecord.vehicleRefs)
+      ? queryRecord.vehicleRefs.slice(0, 20).map((r) => String(r).slice(0, 40))
+      : [],
+    notes: String(queryRecord.notes || '').slice(0, 4000),
+    createdAt: String(queryRecord.createdAt || new Date().toISOString()).slice(0, 60),
+    ...(queryRecord.shippingMethod
+      ? { shippingMethod: String(queryRecord.shippingMethod).slice(0, 40) }
+      : {}),
+    ...(typeof queryRecord.estimatedCifUsd === 'number' && Number.isFinite(queryRecord.estimatedCifUsd)
+      ? { estimatedCifUsd: Math.max(0, queryRecord.estimatedCifUsd) }
+      : {}),
+  };
+  await pool.query(
+    `INSERT INTO pg_queries (id, status, data, created_at)
+     VALUES ($1, $2, $3::jsonb, NOW())
+     ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data`,
+    [id, 'New', JSON.stringify(payload)]
+  );
+}
+
+export async function pgUpdateQueryStatus(
+  queryId: string,
+  status: 'New' | 'Proforma Sent' | 'Completed',
+  adminNote?: string
+): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const safeId = sanitizePgId(queryId);
+  const existing = await pool.query(
+    `SELECT data FROM pg_queries WHERE id = $1 LIMIT 1`,
+    [safeId]
+  );
+  if (existing.rows.length === 0) return;
+  const nextData: Record<string, unknown> = {
+    ...(existing.rows[0].data as Record<string, unknown>),
+    status,
+    ...(adminNote !== undefined ? { adminNote: String(adminNote).slice(0, 2000) } : {}),
+  };
+  await pool.query(
+    `UPDATE pg_queries SET status = $2, data = $3::jsonb WHERE id = $1`,
+    [safeId, status, JSON.stringify(nextData)]
+  );
+}
+
+export async function pgDeleteQuery(queryId: string): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  await pool.query(`DELETE FROM pg_queries WHERE id = $1`, [sanitizePgId(queryId)]);
+}
+
+export async function pgClearQueries(): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  await pool.query(`DELETE FROM pg_queries`);
+}
+
+export async function pgGetChassisReports(): Promise<Record<string, unknown>[]> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const res = await pool.query(
+    `SELECT data FROM pg_chassis_reports ORDER BY updated_at DESC`
+  );
+  return res.rows.map((r) => r.data as Record<string, unknown>);
+}
+
+export async function pgUpsertChassisReport(report: Record<string, unknown>): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const id = sanitizePgId(String(report.id || `rep-${Date.now()}`));
+  const chassisNo = String(report.chassisNo || '').trim().toUpperCase().slice(0, 60);
+  const payload = { ...report, id, chassisNo };
+  await pool.query(
+    `INSERT INTO pg_chassis_reports (id, chassis_no, data, updated_at)
+     VALUES ($1, $2, $3::jsonb, NOW())
+     ON CONFLICT (id) DO UPDATE SET
+       chassis_no = EXCLUDED.chassis_no,
+       data = EXCLUDED.data,
+       updated_at = NOW()`,
+    [id, chassisNo, JSON.stringify(payload)]
+  );
+}
+
+export async function pgGetMediaSettings(): Promise<{
+  provider: 'cloudinary';
+  cloudName: string;
+  uploadPreset: string;
+} | null> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const res = await pool.query(
+    `SELECT value FROM pg_portal_settings WHERE key = $1 LIMIT 1`,
+    ['cloudinary']
+  );
+  const val = res.rows[0]?.value as Record<string, unknown> | undefined;
+  if (
+    val &&
+    val.provider === 'cloudinary' &&
+    typeof val.cloudName === 'string' &&
+    val.cloudName &&
+    typeof val.uploadPreset === 'string' &&
+    val.uploadPreset
+  ) {
+    return {
+      provider: 'cloudinary',
+      cloudName: val.cloudName.trim().toLowerCase(),
+      uploadPreset: val.uploadPreset.trim(),
+    };
+  }
+  return null;
+}
+
+export async function pgSaveMediaSettings(
+  cloudName: string,
+  uploadPreset: string
+): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const payload = {
+    provider: 'cloudinary',
+    cloudName: cloudName.trim().toLowerCase(),
+    uploadPreset: uploadPreset.trim(),
+  };
+  await pool.query(
+    `INSERT INTO pg_portal_settings (key, value, updated_at)
+     VALUES ($1, $2::jsonb, NOW())
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+    ['cloudinary', JSON.stringify(payload)]
+  );
+}
+
+export async function pgDeleteMediaSettings(): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  await pool.query(`DELETE FROM pg_portal_settings WHERE key = $1`, ['cloudinary']);
+}
+
+export interface PgAdminUserRecord {
+  uid: string;
+  email: string;
+  username?: string;
+  fullName: string;
+  role: 'Super Admin' | 'Export Coordinator' | 'Blog Editor';
+  portDesk?: string;
+  createdAt?: string;
+}
+
+export interface PgStaffInviteRecord {
+  id: string;
+  email: string;
+  fullName: string;
+  role: 'Super Admin' | 'Export Coordinator' | 'Blog Editor';
+  portDesk?: string;
+  createdAt?: string;
+}
+
+export async function pgFindAuthorizedStaffProfile(
+  uid: string,
+  email?: string | null,
+  emailVerified?: boolean
+): Promise<PgAdminUserRecord | null> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const res = await pool.query(
+    `SELECT uid, email, username, full_name, role, port_desk, created_at
+     FROM pg_admins WHERE uid = $1 LIMIT 1`,
+    [uid]
+  );
+  if (res.rows.length > 0) {
+    const row = res.rows[0];
+    return {
+      uid: String(row.uid),
+      email: String(row.email),
+      ...(row.username ? { username: String(row.username) } : {}),
+      fullName: String(row.full_name),
+      role: row.role as PgAdminUserRecord['role'],
+      ...(row.port_desk ? { portDesk: String(row.port_desk) } : {}),
+      createdAt: row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : '',
+    };
+  }
+
+  if (email && emailVerified) {
+    const normalized = email.trim().toLowerCase();
+    const invRes = await pool.query(
+      `SELECT id, email, full_name, role, port_desk, created_at
+       FROM pg_staff_invites WHERE LOWER(email) = $1 LIMIT 1`,
+      [normalized]
+    );
+    if (invRes.rows.length > 0) {
+      const inv = invRes.rows[0];
+      return {
+        uid,
+        email: normalized,
+        fullName: String(inv.full_name),
+        role: inv.role as PgAdminUserRecord['role'],
+        ...(inv.port_desk ? { portDesk: String(inv.port_desk) } : {}),
+        createdAt: inv.created_at ? new Date(inv.created_at).toISOString().slice(0, 10) : '',
+      };
+    }
+  }
+  return null;
+}
+
+export async function pgListAdmins(): Promise<PgAdminUserRecord[]> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const res = await pool.query(
+    `SELECT uid, email, username, full_name, role, port_desk, created_at
+     FROM pg_admins ORDER BY created_at DESC`
+  );
+  return res.rows.map((row) => ({
+    uid: String(row.uid),
+    email: String(row.email),
+    ...(row.username ? { username: String(row.username) } : {}),
+    fullName: String(row.full_name),
+    role: row.role as PgAdminUserRecord['role'],
+    ...(row.port_desk ? { portDesk: String(row.port_desk) } : {}),
+    createdAt: row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : '',
+  }));
+}
+
+export async function pgUpsertAdmin(record: PgAdminUserRecord): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  await pool.query(
+    `INSERT INTO pg_admins (uid, email, username, full_name, role, port_desk, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, NOW())
+     ON CONFLICT (uid) DO UPDATE SET
+       email = EXCLUDED.email,
+       username = COALESCE(EXCLUDED.username, pg_admins.username),
+       full_name = EXCLUDED.full_name,
+       role = EXCLUDED.role,
+       port_desk = EXCLUDED.port_desk`,
+    [
+      record.uid,
+      record.email.trim().toLowerCase(),
+      record.username ? record.username.trim().toLowerCase() : null,
+      record.fullName.trim(),
+      record.role,
+      record.portDesk?.trim() || 'Yokohama Export Desk',
+    ]
+  );
+}
+
+export async function pgUpdateAdmin(
+  uid: string,
+  params: {
+    fullName: string;
+    role: PgAdminUserRecord['role'];
+    portDesk?: string;
+  }
+): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  await pool.query(
+    `UPDATE pg_admins
+     SET full_name = $2, role = $3, port_desk = $4
+     WHERE uid = $1`,
+    [
+      uid,
+      params.fullName.trim().slice(0, 120),
+      params.role,
+      (params.portDesk || 'Yokohama Export Desk').trim().slice(0, 80),
+    ]
+  );
+}
+
+export async function pgDeleteAdmin(uid: string): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  await pool.query(`DELETE FROM pg_admins WHERE uid = $1`, [uid]);
+}
+
+export async function pgListStaffInvites(): Promise<PgStaffInviteRecord[]> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const res = await pool.query(
+    `SELECT id, email, full_name, role, port_desk, created_at
+     FROM pg_staff_invites ORDER BY created_at DESC`
+  );
+  return res.rows.map((row) => ({
+    id: String(row.id),
+    email: String(row.email),
+    fullName: String(row.full_name),
+    role: row.role as PgStaffInviteRecord['role'],
+    ...(row.port_desk ? { portDesk: String(row.port_desk) } : {}),
+    createdAt: row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : '',
+  }));
+}
+
+export async function pgUpsertStaffInvite(invite: PgStaffInviteRecord): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  await pool.query(
+    `INSERT INTO pg_staff_invites (id, email, full_name, role, port_desk, created_at)
+     VALUES ($1, $2, $3, $4, $5, NOW())
+     ON CONFLICT (id) DO UPDATE SET
+       full_name = EXCLUDED.full_name,
+       role = EXCLUDED.role,
+       port_desk = EXCLUDED.port_desk`,
+    [
+      sanitizePgId(invite.id),
+      invite.email.trim().toLowerCase(),
+      invite.fullName.trim(),
+      invite.role,
+      invite.portDesk?.trim() || 'Yokohama Export Desk',
+    ]
+  );
+}
+
+export async function pgUpdateStaffInvite(
+  id: string,
+  params: {
+    fullName: string;
+    role: PgStaffInviteRecord['role'];
+    portDesk?: string;
+  }
+): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  await pool.query(
+    `UPDATE pg_staff_invites
+     SET full_name = $2, role = $3, port_desk = $4
+     WHERE id = $1`,
+    [
+      sanitizePgId(id),
+      params.fullName.trim().slice(0, 120),
+      params.role,
+      (params.portDesk || 'Yokohama Export Desk').trim().slice(0, 80),
+    ]
+  );
+}
+
+export async function pgDeleteStaffInvite(id: string): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  await pool.query(`DELETE FROM pg_staff_invites WHERE id = $1`, [sanitizePgId(id)]);
+}
