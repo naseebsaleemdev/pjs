@@ -162,29 +162,6 @@ const DEFAULT_FALLBACK_VEHICLE_IMAGE =
 const DEFAULT_BLOG_HTML =
   '<h2>Export Key Points</h2><p>Write your detailed export guide here.</p><ul><li>Verified auction sheet &amp; MLIT odometer check</li><li>Direct Ro-Ro or 20ft container booking from Yokohama</li></ul>';
 
-const EXTERIOR_COLOR_OPTIONS = [
-  'Pearl White',
-  'White',
-  'Metallic Silver',
-  'Silver',
-  'Gray / Gunmetal',
-  'Black',
-  'Pearl Black',
-  'Blue',
-  'Dark Blue',
-  'Red',
-  'Wine Red / Maroon',
-  'Green',
-  'Dark Green',
-  'Gold / Champagne',
-  'Beige',
-  'Brown / Bronze',
-  'Yellow',
-  'Orange',
-  'Purple',
-  'Two-Tone',
-] as const;
-
 export function AdminPortalPage({
   initialTab = 'queries',
   editVehicleId,
@@ -334,7 +311,7 @@ export function AdminPortalPage({
   const [drive, setDrive] = useState<Vehicle['drive']>('4WD');
   const [steering, setSteering] = useState<SteeringSide>('RHD');
   const [mileageKm, setMileageKm] = useState(28000);
-  const [color, setColor] = useState('Pearl White');
+  const [color, setColor] = useState('');
   const [seats, setSeats] = useState(5);
   const [doors, setDoors] = useState(5);
   const [auctionGrade, setAuctionGrade] = useState('4.5');
@@ -413,9 +390,15 @@ export function AdminPortalPage({
   const [isPurgingDuplicates, setIsPurgingDuplicates] = useState(false);
   const [selectedVehicleIds, setSelectedVehicleIds] = useState<string[]>([]);
   const [brokenThumbIds, setBrokenThumbIds] = useState<Record<string, boolean>>({});
-  const [confirmClearStock, setConfirmClearStock] = useState(false);
-  const [confirmClearQueries, setConfirmClearQueries] = useState(false);
-  const [confirmClearBlogs, setConfirmClearBlogs] = useState(false);
+
+  // Unified "Are you sure?" delete confirmation modal state
+  const [pendingDeleteConfirm, setPendingDeleteConfirm] = useState<{
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
+  const [isExecutingDelete, setIsExecutingDelete] = useState(false);
 
   // Unsaved-changes guard across all form tabs & navigation actions
   const [carBaseline, setCarBaseline] = useState('');
@@ -1269,7 +1252,7 @@ export function AdminPortalPage({
     setModel('');
     setTrim('');
     setChassisCode('');
-    setColor('Pearl White');
+    setColor('');
     setPortArrivalDate('');
     setVesselName('');
     setTrackingStage('In Transit');
@@ -2344,39 +2327,26 @@ export function AdminPortalPage({
                   </select>
 
                   {queries.length > 0 && (
-                    confirmClearQueries ? (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingDeleteConfirm({
+                          title: 'Clear All Form Queries?',
+                          message: `Are you sure you want to permanently delete all ${queries.length} form queries? This action cannot be undone.`,
+                          confirmLabel: `Yes, Delete All (${queries.length})`,
+                          onConfirm: () => {
                             const count = queries.length;
                             onClearAllQueries();
                             setSelectedQueryId(null);
-                            setConfirmClearQueries(false);
                             setActionToast(`Removed all ${count} form queries.`);
-                          }}
-                          className="px-3 py-2 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer"
-                        >
-                          Confirm Clear All ({queries.length})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmClearQueries(false)}
-                          className="px-2.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmClearQueries(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#B91C1C] bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Clear All Queries</span>
-                      </button>
-                    )
+                          },
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#B91C1C] bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Clear All Queries</span>
+                    </button>
                   )}
                 </div>
               </div>
@@ -2453,8 +2423,15 @@ export function AdminPortalPage({
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      onDeleteQuery(q.id);
-                                      setActionToast(`Deleted query ${q.referenceId}.`);
+                                      setPendingDeleteConfirm({
+                                        title: 'Delete Form Query?',
+                                        message: `Are you sure you want to delete query ${q.referenceId} from ${q.buyerName}?`,
+                                        confirmLabel: 'Yes, Delete Query',
+                                        onConfirm: () => {
+                                          onDeleteQuery(q.id);
+                                          setActionToast(`Deleted query ${q.referenceId}.`);
+                                        },
+                                      });
                                     }}
                                     aria-label={`Delete query ${q.referenceId}`}
                                     className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#B91C1C] bg-red-50 hover:bg-red-100 rounded cursor-pointer"
@@ -2488,9 +2465,18 @@ export function AdminPortalPage({
                         <button
                           type="button"
                           onClick={() => {
+                            const targetId = selectedQuery.id;
                             const ref = selectedQuery.referenceId;
-                            onDeleteQuery(selectedQuery.id);
-                            setActionToast(`Deleted query ${ref}.`);
+                            const buyer = selectedQuery.buyerName;
+                            setPendingDeleteConfirm({
+                              title: 'Delete Form Query?',
+                              message: `Are you sure you want to delete query ${ref} from ${buyer}?`,
+                              confirmLabel: 'Yes, Delete Query',
+                              onConfirm: () => {
+                                onDeleteQuery(targetId);
+                                setActionToast(`Deleted query ${ref}.`);
+                              },
+                            });
                           }}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-[#B91C1C] bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg cursor-pointer shrink-0"
                         >
@@ -2977,22 +2963,14 @@ export function AdminPortalPage({
                   <label htmlFor="add-color" className="block text-xs font-semibold text-slate-700 mb-1">
                     Exterior Color
                   </label>
-                  <select
+                  <input
                     id="add-color"
+                    type="text"
                     value={color}
                     onChange={(e) => setColor(e.target.value)}
-                    className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg"
-                  >
-                    {color &&
-                      !(EXTERIOR_COLOR_OPTIONS as readonly string[]).includes(color) && (
-                        <option value={color}>{color}</option>
-                      )}
-                    {EXTERIOR_COLOR_OPTIONS.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="e.g. Pearl White, Black (202), Wine Red"
+                    className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg focus:outline-none focus:border-[#B91C1C]"
+                  />
                 </div>
 
                 <div className="grid grid-cols-4 gap-2">
@@ -4036,7 +4014,15 @@ export function AdminPortalPage({
                           <button
                             type="button"
                             disabled={savingCloudinary}
-                            onClick={handleDisconnectCloudinary}
+                            onClick={() =>
+                              setPendingDeleteConfirm({
+                                title: 'Disconnect Cloudinary CDN?',
+                                message:
+                                  'Are you sure you want to disconnect the custom Cloudinary upload preset? New uploads will fall back until reconnected.',
+                                confirmLabel: 'Yes, Disconnect',
+                                onConfirm: handleDisconnectCloudinary,
+                              })
+                            }
                             className="px-3 py-1.5 font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer disabled:opacity-60"
                           >
                             Disconnect
@@ -4125,17 +4111,25 @@ export function AdminPortalPage({
                   {selectedVehicleIds.length > 0 && (
                     <button
                       type="button"
-                      onClick={async () => {
-                        const count = selectedVehicleIds.length;
-                        const res = await onBulkDeleteVehicles(selectedVehicleIds);
-                        if (res && !res.savedToServer) {
-                          setActionToast(
-                            res.error || 'Could not delete selected vehicles from cloud stock.'
-                          );
-                          return;
-                        }
-                        setSelectedVehicleIds([]);
-                        setActionToast(`Deleted ${count} selected vehicles.`);
+                      onClick={() => {
+                        const targetIds = [...selectedVehicleIds];
+                        const count = targetIds.length;
+                        setPendingDeleteConfirm({
+                          title: `Delete ${count} Selected Vehicle(s)?`,
+                          message: `Are you sure you want to permanently delete ${count} selected vehicle(s) from live stock? This action cannot be undone.`,
+                          confirmLabel: `Yes, Delete (${count})`,
+                          onConfirm: async () => {
+                            const res = await onBulkDeleteVehicles(targetIds);
+                            if (res && !res.savedToServer) {
+                              setActionToast(
+                                res.error || 'Could not delete selected vehicles from cloud stock.'
+                              );
+                              return;
+                            }
+                            setSelectedVehicleIds([]);
+                            setActionToast(`Deleted ${count} selected vehicles.`);
+                          },
+                        });
                       }}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer"
                     >
@@ -4145,14 +4139,16 @@ export function AdminPortalPage({
                   )}
 
                   {vehicles.length > 0 && (
-                    confirmClearStock ? (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={async () => {
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingDeleteConfirm({
+                          title: 'Clear All Stock?',
+                          message: `Are you sure you want to permanently delete all ${vehicles.length} vehicles from live stock? This action cannot be undone.`,
+                          confirmLabel: `Yes, Clear All (${vehicles.length})`,
+                          onConfirm: async () => {
                             const count = vehicles.length;
                             const res = await onClearAllVehicles();
-                            setConfirmClearStock(false);
                             if (res && !res.savedToServer) {
                               setActionToast(
                                 res.error || 'Could not clear vehicles from cloud stock.'
@@ -4161,29 +4157,14 @@ export function AdminPortalPage({
                             }
                             setSelectedVehicleIds([]);
                             setActionToast(`Cleared all ${count} vehicles from stock.`);
-                          }}
-                          className="px-3 py-1.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer"
-                        >
-                          Confirm Clear All ({vehicles.length})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmClearStock(false)}
-                          className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmClearStock(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#B91C1C] bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Clear All Stock</span>
-                      </button>
-                    )
+                          },
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#B91C1C] bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Clear All Stock</span>
+                    </button>
                   )}
                 </div>
               </div>
@@ -4380,20 +4361,27 @@ export function AdminPortalPage({
                             </button>
                             <button
                               type="button"
-                              onClick={async () => {
-                                const res = await onDeleteVehicle(v.id);
-                                if (res && !res.savedToServer) {
-                                  setActionToast(
-                                    res.error ||
-                                      `Could not delete ${v.stockNo} from cloud stock.`
-                                  );
-                                  return;
-                                }
-                                setSelectedVehicleIds((prev) =>
-                                  prev.filter((id) => id !== v.id)
-                                );
-                                setActionToast(`Deleted ${v.year} ${v.make} ${v.model} (${v.stockNo}).`);
-                              }}
+                              onClick={() =>
+                                setPendingDeleteConfirm({
+                                  title: 'Delete Vehicle?',
+                                  message: `Are you sure you want to permanently delete ${v.year} ${v.make} ${v.model} (${v.stockNo}) from live stock?`,
+                                  confirmLabel: 'Yes, Delete Vehicle',
+                                  onConfirm: async () => {
+                                    const res = await onDeleteVehicle(v.id);
+                                    if (res && !res.savedToServer) {
+                                      setActionToast(
+                                        res.error ||
+                                          `Could not delete ${v.stockNo} from cloud stock.`
+                                      );
+                                      return;
+                                    }
+                                    setSelectedVehicleIds((prev) =>
+                                      prev.filter((id) => id !== v.id)
+                                    );
+                                    setActionToast(`Deleted ${v.year} ${v.make} ${v.model} (${v.stockNo}).`);
+                                  },
+                                })
+                              }
                               aria-label={`Remove ${v.stockNo}`}
                               className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#B91C1C] bg-red-50 hover:bg-red-100 rounded cursor-pointer align-middle"
                             >
@@ -4712,38 +4700,25 @@ export function AdminPortalPage({
                       />
                     </div>
                     {blogPosts.length > 0 && (
-                      confirmClearBlogs ? (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPendingDeleteConfirm({
+                            title: 'Clear All Blog Posts?',
+                            message: `Are you sure you want to permanently delete all ${blogPosts.length} blog post(s)? This action cannot be undone.`,
+                            confirmLabel: `Yes, Delete All (${blogPosts.length})`,
+                            onConfirm: () => {
                               const count = blogPosts.length;
                               onClearAllBlogPosts();
-                              setConfirmClearBlogs(false);
                               setActionToast(`Deleted all ${count} blog posts.`);
-                            }}
-                            className="px-3 py-1.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer"
-                          >
-                            Confirm Clear All ({blogPosts.length})
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmClearBlogs(false)}
-                            className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmClearBlogs(true)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#B91C1C] bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Clear All Posts</span>
-                        </button>
-                      )
+                            },
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#B91C1C] bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Clear All Posts</span>
+                      </button>
                     )}
                   </div>
                 </div>
@@ -4823,10 +4798,17 @@ export function AdminPortalPage({
                             </button>
                             <button
                               type="button"
-                              onClick={() => {
-                                onDeleteBlogPost(post.id);
-                                setActionToast(`Deleted blog post "${post.title}".`);
-                              }}
+                              onClick={() =>
+                                setPendingDeleteConfirm({
+                                  title: 'Delete Blog Post?',
+                                  message: `Are you sure you want to permanently delete "${post.title}"?`,
+                                  confirmLabel: 'Yes, Delete Post',
+                                  onConfirm: () => {
+                                    onDeleteBlogPost(post.id);
+                                    setActionToast(`Deleted blog post "${post.title}".`);
+                                  },
+                                })
+                              }
                               aria-label={`Delete post ${post.title}`}
                               className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#B91C1C] bg-red-50 hover:bg-red-100 rounded cursor-pointer align-middle"
                             >
@@ -5341,7 +5323,14 @@ export function AdminPortalPage({
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => handleDeleteStaffInvite(inv.id)}
+                                      onClick={() =>
+                                        setPendingDeleteConfirm({
+                                          title: 'Remove Staff Access?',
+                                          message: `Are you sure you want to remove ${inv.fullName} (${inv.email}) from the authorized staff list?`,
+                                          confirmLabel: 'Yes, Remove Access',
+                                          onConfirm: () => handleDeleteStaffInvite(inv.id),
+                                        })
+                                      }
                                       aria-label={`Revoke access ${inv.fullName}`}
                                       className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#B91C1C] bg-red-50 hover:bg-red-100 rounded cursor-pointer"
                                     >
@@ -5394,7 +5383,14 @@ export function AdminPortalPage({
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => handleDeleteCloudAdmin(u.uid)}
+                                      onClick={() =>
+                                        setPendingDeleteConfirm({
+                                          title: 'Remove Staff Account?',
+                                          message: `Are you sure you want to revoke staff portal access for ${u.fullName} (${u.username || u.email})?`,
+                                          confirmLabel: 'Yes, Remove User',
+                                          onConfirm: () => handleDeleteCloudAdmin(u.uid),
+                                        })
+                                      }
                                       aria-label={`Revoke access ${u.fullName}`}
                                       className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#B91C1C] bg-red-50 hover:bg-red-100 rounded cursor-pointer"
                                     >
@@ -5477,6 +5473,67 @@ export function AdminPortalPage({
                 className="px-4 py-2 font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer"
               >
                 Leave &amp; Discard
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unified Delete / Clear "Are you sure?" Confirmation Modal */}
+      {pendingDeleteConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-confirm-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+        >
+          <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center gap-3">
+              <div className="h-9 w-9 rounded-lg bg-red-100 text-[#B91C1C] flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div>
+                <h2
+                  id="delete-confirm-title"
+                  className="font-display text-base font-bold text-slate-950"
+                >
+                  {pendingDeleteConfirm.title}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Please confirm before deleting
+                </p>
+              </div>
+            </div>
+            <div className="px-5 py-4 text-xs text-slate-700 leading-relaxed">
+              {pendingDeleteConfirm.message}
+            </div>
+            <div className="px-5 py-3.5 bg-[#F8F9FA] border-t border-slate-200 flex items-center justify-end gap-2.5 text-xs">
+              <button
+                type="button"
+                disabled={isExecutingDelete}
+                onClick={() => setPendingDeleteConfirm(null)}
+                className="px-4 py-2 font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isExecutingDelete}
+                onClick={async () => {
+                  const action = pendingDeleteConfirm.onConfirm;
+                  setIsExecutingDelete(true);
+                  try {
+                    await action();
+                  } finally {
+                    setIsExecutingDelete(false);
+                    setPendingDeleteConfirm(null);
+                  }
+                }}
+                className="px-4 py-2 font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer disabled:opacity-60"
+              >
+                {isExecutingDelete
+                  ? 'Deleting...'
+                  : pendingDeleteConfirm.confirmLabel || 'Yes, Delete'}
               </button>
             </div>
           </div>
