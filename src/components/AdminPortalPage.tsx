@@ -6,6 +6,7 @@ import {
   type User,
 } from 'firebase/auth';
 import {
+  AlertTriangle,
   Car,
   CheckCircle2,
   Copy,
@@ -105,6 +106,12 @@ import {
   sanitizeVehicleDocId,
 } from '../utils/vehicleDedupe';
 import { VehicleInformationSheetDocument } from './AuctionSheetView';
+import { WordPressBlogEditor } from './WordPressBlogEditor';
+import {
+  htmlToPlainText,
+  legacyMarkdownToHtml,
+  sanitizeRichHtml,
+} from '../utils/richHtml';
 
 interface AdminPortalPageProps {
   initialTab?:
@@ -146,10 +153,14 @@ interface AdminPortalPageProps {
   onViewBlogPost: (post: BlogPost) => void;
   onViewVehiclePage: (vehicle: Vehicle) => void;
   onBackToStorefront: () => void;
+  onUnsavedChange?: (dirtyLabel: string | null) => void;
 }
 
 const DEFAULT_FALLBACK_VEHICLE_IMAGE =
   '/src/assets/images/car_land_cruiser_prado_1795543166418.jpg';
+
+const DEFAULT_BLOG_HTML =
+  '<h2>Export Key Points</h2><p>Write your detailed export guide here.</p><ul><li>Verified auction sheet &amp; MLIT odometer check</li><li>Direct Ro-Ro or 20ft container booking from Yokohama</li></ul>';
 
 const EXTERIOR_COLOR_OPTIONS = [
   'Pearl White',
@@ -206,6 +217,7 @@ export function AdminPortalPage({
   onViewBlogPost,
   onViewVehiclePage,
   onBackToStorefront,
+  onUnsavedChange,
 }: AdminPortalPageProps) {
   const [activeTab, setActiveTab] = useState<
     'queries' | 'add-car' | 'inventory' | 'blog-posts' | 'users'
@@ -272,9 +284,8 @@ export function AdminPortalPage({
   const [blogCategory, setBlogCategory] = useState<BlogCategory>('Buying Guides');
   const [blogAuthor, setBlogAuthor] = useState('Pjs Venture Export Desk · Yokohama');
   const [blogExcerpt, setBlogExcerpt] = useState('');
-  const [blogContent, setBlogContent] = useState(
-    '## Export Key Points\n\nWrite your detailed export guide here.\n\n- Verified auction sheet & MLIT odometer check\n- Direct Ro-Ro or 20ft container booking from Yokohama'
-  );
+  const [blogContent, setBlogContent] = useState(DEFAULT_BLOG_HTML);
+  const [blogEditorResetKey, setBlogEditorResetKey] = useState(0);
   const [blogCoverImage, setBlogCoverImage] = useState(
     '/src/assets/images/hero_yokohama_port_1795543166709.jpg'
   );
@@ -405,6 +416,149 @@ export function AdminPortalPage({
   const [confirmClearStock, setConfirmClearStock] = useState(false);
   const [confirmClearQueries, setConfirmClearQueries] = useState(false);
   const [confirmClearBlogs, setConfirmClearBlogs] = useState(false);
+
+  // Unsaved-changes guard across all form tabs & navigation actions
+  const [carBaseline, setCarBaseline] = useState('');
+  const syncCarBaselineRef = useRef(true);
+  const [carBaselineVersion, setCarBaselineVersion] = useState(0);
+
+  const [blogBaseline, setBlogBaseline] = useState('');
+  const syncBlogBaselineRef = useRef(true);
+  const [blogBaselineVersion, setBlogBaselineVersion] = useState(0);
+
+  const [pendingLeaveConfirm, setPendingLeaveConfirm] = useState<{
+    sourceLabel: string;
+    destinationLabel: string;
+    onConfirm: () => void;
+  } | null>(null);
+
+  const currentCarSnapshot = JSON.stringify({
+    editingVehicleId,
+    make,
+    model,
+    trim,
+    year,
+    bodyType,
+    chassisCode,
+    engineCc,
+    fuel,
+    transmission,
+    drive,
+    steering,
+    mileageKm,
+    color,
+    seats,
+    doors,
+    auctionGrade,
+    exteriorGrade,
+    interiorGrade,
+    yardPort,
+    fobUsd,
+    stockLocation,
+    yardAvailability,
+    portBalancePort,
+    portArrivalDate,
+    vesselName,
+    trackingStage,
+    portShippingMethod,
+    depositUsd,
+    portBalanceUsd,
+    photosDirty,
+    featuresText,
+    inspectorNote,
+    sheetEnabled,
+    sheetModelType,
+    sheetColorNo,
+    sheetInteriorColor,
+    sheetAirconCode,
+    sheetMeterNote,
+    sheetHistory,
+    sheetSyaken,
+    sheetRecycleFee,
+    sheetLengthCm,
+    sheetWidthCm,
+    sheetHeightCm,
+    sheetComments,
+    sheetPanelMarks,
+  });
+
+  const currentBlogSnapshot = JSON.stringify({
+    editingPostId,
+    blogTitle,
+    blogSlug,
+    blogCategory,
+    blogAuthor,
+    blogExcerpt,
+    blogContent,
+    blogCoverImage,
+    blogTagsText,
+    blogStatus,
+    blogReadMinutes,
+  });
+
+  useEffect(() => {
+    if (syncCarBaselineRef.current) {
+      setCarBaseline(currentCarSnapshot);
+      syncCarBaselineRef.current = false;
+    }
+  }, [currentCarSnapshot, carBaselineVersion]);
+
+  useEffect(() => {
+    if (syncBlogBaselineRef.current) {
+      setBlogBaseline(currentBlogSnapshot);
+      syncBlogBaselineRef.current = false;
+    }
+  }, [currentBlogSnapshot, blogBaselineVersion]);
+
+  const isCarTabDirty =
+    !syncCarBaselineRef.current &&
+    carBaseline !== '' &&
+    currentCarSnapshot !== carBaseline;
+
+  const isBlogTabDirty =
+    !syncBlogBaselineRef.current &&
+    blogBaseline !== '' &&
+    currentBlogSnapshot !== blogBaseline;
+
+  const isUserTabDirty =
+    editingStaffTarget !== null ||
+    newUserName.trim() !== '' ||
+    newUserUsername.trim() !== '' ||
+    newUserEmail.trim() !== '' ||
+    newUserPassword.trim() !== '';
+
+  const currentTabUnsavedLabel =
+    activeTab === 'add-car' && isCarTabDirty
+      ? editingVehicleId
+        ? 'Edit Vehicle'
+        : 'Add New Car'
+      : activeTab === 'blog-posts' && isBlogTabDirty
+        ? editingPostId
+          ? 'Edit Blog Post'
+          : 'Add New Blog Post'
+        : activeTab === 'users' && isUserTabDirty
+          ? 'User Details'
+          : null;
+
+  useEffect(() => {
+    onUnsavedChange?.(currentTabUnsavedLabel);
+  }, [currentTabUnsavedLabel, onUnsavedChange]);
+
+  useEffect(() => {
+    return () => {
+      onUnsavedChange?.(null);
+    };
+  }, [onUnsavedChange]);
+
+  useEffect(() => {
+    if (!currentTabUnsavedLabel) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [currentTabUnsavedLabel]);
 
   useEffect(() => {
     if (!isFirebaseAdmin) {
@@ -1107,6 +1261,7 @@ export function AdminPortalPage({
   };
 
   const resetVehicleForm = () => {
+    syncCarBaselineRef.current = true;
     editSessionTokenRef.current += 1;
     photosDirtyRef.current = false;
     setEditingVehicleId(null);
@@ -1141,9 +1296,11 @@ export function AdminPortalPage({
     setVehicleSaveError(null);
     setDuplicateMatchVehicle(null);
     setStockNo(getNextUniqueStockNo(vehicles));
+    setCarBaselineVersion((v) => v + 1);
   };
 
   const startEditVehicle = (v: Vehicle) => {
+    syncCarBaselineRef.current = true;
     setEditingVehicleId(v.id);
     setMake(v.make);
     setModel(v.model);
@@ -1211,6 +1368,7 @@ export function AdminPortalPage({
     setVehicleSaveError(null);
     setDuplicateMatchVehicle(null);
     setAddedBanner(null);
+    setCarBaselineVersion((ver) => ver + 1);
     setActiveTab('add-car');
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
@@ -1295,11 +1453,8 @@ export function AdminPortalPage({
     }
   };
 
-  const appendBlogBlock = (snippet: string) => {
-    setBlogContent((prev) => `${prev.trimEnd()}\n\n${snippet}`);
-  };
-
   const resetBlogEditor = () => {
+    syncBlogBaselineRef.current = true;
     setEditingPostId(null);
     setBlogTitle('');
     setBlogSlug('');
@@ -1307,9 +1462,8 @@ export function AdminPortalPage({
     setBlogCategory('Buying Guides');
     setBlogAuthor('Pjs Venture Export Desk · Yokohama');
     setBlogExcerpt('');
-    setBlogContent(
-      '## Export Key Points\n\nWrite your detailed export guide here.\n\n- Verified auction sheet & MLIT odometer check\n- Direct Ro-Ro or 20ft container booking from Yokohama'
-    );
+    setBlogContent(DEFAULT_BLOG_HTML);
+    setBlogEditorResetKey((k) => k + 1);
     setBlogCoverImage('/src/assets/images/hero_yokohama_port_1795543166709.jpg');
     setBlogCoverUrlInput('');
     setBlogTagsText('Japan Export, Port Balance, VIN Check');
@@ -1317,9 +1471,12 @@ export function AdminPortalPage({
     setBlogPublishedAt(new Date().toISOString().slice(0, 10));
     setBlogReadMinutes(4);
     setBlogError(null);
+    setBlogBaselineVersion((v) => v + 1);
   };
 
   const startEditBlogPost = (post: BlogPost) => {
+    syncBlogBaselineRef.current = true;
+    const htmlBody = legacyMarkdownToHtml(post.content);
     setEditingPostId(post.id);
     setBlogTitle(post.title);
     setBlogSlug(post.slug);
@@ -1327,7 +1484,8 @@ export function AdminPortalPage({
     setBlogCategory(post.category);
     setBlogAuthor(post.author);
     setBlogExcerpt(post.excerpt);
-    setBlogContent(post.content);
+    setBlogContent(htmlBody);
+    setBlogEditorResetKey((k) => k + 1);
     setBlogCoverImage(post.coverImage);
     setBlogTagsText(post.tags.join(', '));
     setBlogStatus(post.status);
@@ -1335,32 +1493,70 @@ export function AdminPortalPage({
     setBlogReadMinutes(post.readMinutes);
     setBlogNotice(null);
     setBlogError(null);
+    setBlogBaselineVersion((v) => v + 1);
     setActiveTab('blog-posts');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const runWithUnsavedGuard = (destinationLabel: string, action: () => void) => {
+    if (currentTabUnsavedLabel) {
+      setPendingLeaveConfirm({
+        sourceLabel: currentTabUnsavedLabel,
+        destinationLabel,
+        onConfirm: action,
+      });
+      return;
+    }
+    action();
+  };
+
+  const requestSwitchTab = (
+    nextTab: 'queries' | 'add-car' | 'inventory' | 'blog-posts' | 'users',
+    afterSwitch?: () => void
+  ) => {
+    if (nextTab === activeTab && !afterSwitch) return;
+    const labels: Record<typeof nextTab, string> = {
+      queries: 'Form Queries',
+      'add-car': 'Add New Car',
+      inventory: 'Manage Stock',
+      'blog-posts': 'Blog Posts',
+      users: 'User Details',
+    };
+    runWithUnsavedGuard(labels[nextTab], () => {
+      if (activeTab === 'add-car' && nextTab !== 'add-car') {
+        resetVehicleForm();
+      } else if (activeTab === 'blog-posts' && nextTab !== 'blog-posts') {
+        resetBlogEditor();
+      }
+      setActiveTab(nextTab);
+      afterSwitch?.();
+    });
+  };
+
   const handleBlogSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!blogTitle.trim() || !blogContent.trim() || isSavingBlog) return;
+    const sanitizedContent = sanitizeRichHtml(legacyMarkdownToHtml(blogContent));
+    const plainBody = htmlToPlainText(sanitizedContent);
+    if (!blogTitle.trim() || !plainBody || isSavingBlog) {
+      if (!plainBody) {
+        setBlogError('Please write your article body content before saving.');
+      }
+      return;
+    }
     setBlogError(null);
     setIsSavingBlog(true);
 
     const computedSlug = toSlug(blogSlug || blogTitle) || `post-${Date.now()}`;
     const cleanExcerpt =
       blogExcerpt.trim() ||
-      blogContent
-        .replace(/^##\s+/gm, '')
-        .replace(/^>\s+/gm, '')
-        .replace(/^-\s+/gm, '')
-        .slice(0, 155)
-        .trim() + '...';
+      plainBody.slice(0, 155).trim() + (plainBody.length > 155 ? '...' : '');
 
     const payload: BlogPost = {
       id: editingPostId || `blog-${Date.now()}`,
       slug: computedSlug,
       title: blogTitle.trim(),
       excerpt: cleanExcerpt,
-      content: blogContent.trim(),
+      content: sanitizedContent,
       category: blogCategory,
       author: blogAuthor.trim() || 'Pjs Venture Export Desk',
       coverImage: blogCoverImage || '/src/assets/images/hero_yokohama_port_1795543166709.jpg',
@@ -1865,8 +2061,7 @@ export function AdminPortalPage({
               <button
                 type="button"
                 onClick={() => {
-                  setActiveTab('inventory');
-                  setSaveToast(null);
+                  requestSwitchTab('inventory', () => setSaveToast(null));
                 }}
                 className="px-2.5 py-1 text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 rounded cursor-pointer"
               >
@@ -1948,22 +2143,24 @@ export function AdminPortalPage({
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('add-car')}
+            onClick={() => requestSwitchTab('add-car')}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
           >
             <PlusCircle className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Add Car to Stock</span>
           </button>
-          <button
-            type="button"
-            onClick={onBackToStorefront}
-            className="px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+          <a
+            href="/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
           >
-            View Live Storefront
-          </button>
+            <span>View Live Storefront</span>
+            <ExternalLink className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+          </a>
           <button
             type="button"
-            onClick={handleSignOut}
+            onClick={() => runWithUnsavedGuard('Sign Out', handleSignOut)}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1981,7 +2178,7 @@ export function AdminPortalPage({
           <nav className="p-2 space-y-1 text-sm">
             <button
               type="button"
-              onClick={() => setActiveTab('queries')}
+              onClick={() => requestSwitchTab('queries')}
               className={`w-full px-3 py-2.5 rounded-lg flex items-center justify-between text-left transition-colors cursor-pointer ${
                 activeTab === 'queries'
                   ? 'bg-red-50 text-[#B91C1C] font-semibold'
@@ -1999,7 +2196,7 @@ export function AdminPortalPage({
 
             <button
               type="button"
-              onClick={() => setActiveTab('add-car')}
+              onClick={() => requestSwitchTab('add-car')}
               className={`w-full px-3 py-2.5 rounded-lg flex items-center justify-between text-left transition-colors cursor-pointer ${
                 activeTab === 'add-car'
                   ? 'bg-red-50 text-[#B91C1C] font-semibold'
@@ -2014,7 +2211,7 @@ export function AdminPortalPage({
 
             <button
               type="button"
-              onClick={() => setActiveTab('inventory')}
+              onClick={() => requestSwitchTab('inventory')}
               className={`w-full px-3 py-2.5 rounded-lg flex items-center justify-between text-left transition-colors cursor-pointer ${
                 activeTab === 'inventory'
                   ? 'bg-red-50 text-[#B91C1C] font-semibold'
@@ -2032,7 +2229,7 @@ export function AdminPortalPage({
 
             <button
               type="button"
-              onClick={() => setActiveTab('blog-posts')}
+              onClick={() => requestSwitchTab('blog-posts')}
               className={`w-full px-3 py-2.5 rounded-lg flex items-center justify-between text-left transition-colors cursor-pointer ${
                 activeTab === 'blog-posts'
                   ? 'bg-red-50 text-[#B91C1C] font-semibold'
@@ -2050,7 +2247,7 @@ export function AdminPortalPage({
 
             <button
               type="button"
-              onClick={() => setActiveTab('users')}
+              onClick={() => requestSwitchTab('users')}
               className={`w-full px-3 py-2.5 rounded-lg flex items-center justify-between text-left transition-colors cursor-pointer ${
                 activeTab === 'users'
                   ? 'bg-red-50 text-[#B91C1C] font-semibold'
@@ -2500,7 +2697,7 @@ export function AdminPortalPage({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setActiveTab('inventory')}
+                      onClick={() => requestSwitchTab('inventory')}
                       className="px-3 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
                     >
                       View in Manage Stock
@@ -3154,10 +3351,11 @@ export function AdminPortalPage({
                     {canManageUsers && (
                       <button
                         type="button"
-                        onClick={() => {
-                          setActiveTab('inventory');
-                          setShowCloudinarySetup(true);
-                        }}
+                        onClick={() =>
+                          requestSwitchTab('inventory', () =>
+                            setShowCloudinarySetup(true)
+                          )
+                        }
                         className="font-semibold text-[#B91C1C] hover:underline cursor-pointer shrink-0"
                       >
                         {activeCloudinaryConfig ? 'CDN Settings' : 'Connect Free Cloudinary (1 min)'}
@@ -4005,7 +4203,7 @@ export function AdminPortalPage({
                   {vehicles.length === 0 && (
                     <button
                       type="button"
-                      onClick={() => setActiveTab('add-car')}
+                      onClick={() => requestSwitchTab('add-car')}
                       className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer"
                     >
                       <PlusCircle className="w-3.5 h-3.5" aria-hidden="true" />
@@ -4309,51 +4507,17 @@ export function AdminPortalPage({
                     </div>
                   </div>
 
-                  {/* Formatting Toolbar */}
+                  {/* WordPress-Style Classic WYSIWYG Editor */}
                   <div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                      <label htmlFor="wp-content" className="text-xs font-semibold text-slate-700">
-                        Article Body *
-                      </label>
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <button
-                          type="button"
-                          onClick={() => appendBlogBlock('## Section Heading')}
-                          className="px-2.5 py-1 font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 rounded cursor-pointer"
-                        >
-                          + H2 Heading
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            appendBlogBlock('- Bullet point one\n- Bullet point two')
-                          }
-                          className="px-2.5 py-1 font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 rounded cursor-pointer"
-                        >
-                          + Bullet List
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            appendBlogBlock('> Key Buyer Takeaway: Verify chassis history before wire transfer.')
-                          }
-                          className="px-2.5 py-1 font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 rounded cursor-pointer"
-                        >
-                          + Quote Block
-                        </button>
-                      </div>
-                    </div>
-                    <textarea
-                      id="wp-content"
-                      rows={11}
-                      required
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Article Body *
+                    </label>
+                    <WordPressBlogEditor
                       value={blogContent}
-                      onChange={(e) => setBlogContent(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-sm font-sans bg-[#F8F9FA] border border-slate-300 rounded-lg focus:outline-none focus:border-[#B91C1C] leading-relaxed"
+                      onChange={setBlogContent}
+                      editorResetKey={String(blogEditorResetKey)}
+                      activeCloudinaryConfig={activeCloudinaryConfig}
                     />
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      Separate paragraphs with a blank line. Prefix lines with <code className="font-mono">## </code> for headings, <code className="font-mono">- </code> for bullet lists, or <code className="font-mono">&gt; </code> for callout quotes.
-                    </p>
                   </div>
 
                   <div>
@@ -5265,6 +5429,59 @@ export function AdminPortalPage({
           )}
         </div>
       </div>
+
+      {/* Unsaved Changes Confirmation Modal */}
+      {pendingLeaveConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unsaved-confirm-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+        >
+          <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center gap-3">
+              <div className="h-9 w-9 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div>
+                <h2
+                  id="unsaved-confirm-title"
+                  className="font-display text-base font-bold text-slate-950"
+                >
+                  Leave Without Saving?
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Unsaved changes in {pendingLeaveConfirm.sourceLabel}
+                </p>
+              </div>
+            </div>
+            <div className="px-5 py-4 text-xs text-slate-700 leading-relaxed">
+              Are you sure you want to leave <strong>{pendingLeaveConfirm.sourceLabel}</strong> and go to{' '}
+              <strong>{pendingLeaveConfirm.destinationLabel}</strong>? Any unsaved entries or uploaded edits on this tab will be discarded.
+            </div>
+            <div className="px-5 py-3.5 bg-[#F8F9FA] border-t border-slate-200 flex items-center justify-end gap-2.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setPendingLeaveConfirm(null)}
+                className="px-4 py-2 font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
+              >
+                Stay Here
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const action = pendingLeaveConfirm.onConfirm;
+                  setPendingLeaveConfirm(null);
+                  action();
+                }}
+                className="px-4 py-2 font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer"
+              >
+                Leave &amp; Discard
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

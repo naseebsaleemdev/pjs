@@ -5,6 +5,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   GitCompareArrows,
   Heart,
   LayoutGrid,
@@ -808,13 +809,30 @@ export default function App() {
     };
   }, [vehicles]);
 
-  const navigate = (nextRoute: PageRoute) => {
+  const [adminUnsavedLabel, setAdminUnsavedLabel] = useState<string | null>(null);
+  const [pendingRouteLeave, setPendingRouteLeave] = useState<{
+    sourceLabel: string;
+    nextRoute: PageRoute;
+  } | null>(null);
+
+  const performNavigate = (nextRoute: PageRoute) => {
     setRoute(nextRoute);
     const nextPath = routeToPath(nextRoute);
     if (window.location.pathname !== nextPath || window.location.hash) {
       window.history.pushState(null, '', nextPath);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const navigate = (nextRoute: PageRoute) => {
+    if (route.name === 'admin' && nextRoute.name !== 'admin' && adminUnsavedLabel) {
+      setPendingRouteLeave({
+        sourceLabel: adminUnsavedLabel,
+        nextRoute,
+      });
+      return;
+    }
+    performNavigate(nextRoute);
   };
 
   // Catalog Filters State
@@ -2254,6 +2272,7 @@ export default function App() {
             }
             onViewVehiclePage={handleOpenVehicleSinglePage}
             onBackToStorefront={() => navigate({ name: 'home' })}
+            onUnsavedChange={setAdminUnsavedLabel}
           />
         )}
       </main>
@@ -2340,6 +2359,59 @@ export default function App() {
         onSubmitProformaQuery={handleAddPortalQuery}
         onClose={() => setIsInquiryOpen(false)}
       />
+
+      {pendingRouteLeave && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="app-unsaved-confirm-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+        >
+          <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center gap-3">
+              <div className="h-9 w-9 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div>
+                <h2
+                  id="app-unsaved-confirm-title"
+                  className="font-display text-base font-bold text-slate-950"
+                >
+                  Leave Staff Portal?
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Unsaved changes in {pendingRouteLeave.sourceLabel}
+                </p>
+              </div>
+            </div>
+            <div className="px-5 py-4 text-xs text-slate-700 leading-relaxed">
+              Are you sure you want to leave the staff portal page? Any unsaved changes in{' '}
+              <strong>{pendingRouteLeave.sourceLabel}</strong> will be lost.
+            </div>
+            <div className="px-5 py-3.5 bg-[#F8F9FA] border-t border-slate-200 flex items-center justify-end gap-2.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setPendingRouteLeave(null)}
+                className="px-4 py-2 font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
+              >
+                Stay on Page
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingRouteLeave.nextRoute;
+                  setPendingRouteLeave(null);
+                  setAdminUnsavedLabel(null);
+                  performNavigate(target);
+                }}
+                className="px-4 py-2 font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg cursor-pointer"
+              >
+                Leave &amp; Discard
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
