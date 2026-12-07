@@ -8,6 +8,7 @@ import {
   Gavel,
   Heart,
   Home,
+  Landmark,
   MapPin,
   Menu,
   Newspaper,
@@ -147,6 +148,13 @@ export function Navbar({
       active:
         currentRoute.name === 'page' && currentRoute.slug === 'chassis-check',
       icon: FileSearch,
+    },
+    {
+      route: { name: 'page', slug: 'bank-information' },
+      label: 'Bank Information',
+      active:
+        currentRoute.name === 'page' && currentRoute.slug === 'bank-information',
+      icon: Landmark,
     },
     {
       route: { name: 'blog' },

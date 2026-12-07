@@ -2581,7 +2581,7 @@ export function AdminPortalPage({
                               type="text"
                               value={noteDraft || selectedQuery.adminNote || ''}
                               onChange={(e) => setNoteDraft(e.target.value)}
-                              placeholder="e.g. Sent Proforma & MUFG TT details..."
+                              placeholder="e.g. Sent Proforma & Bank of America TT details..."
                               className="flex-1 px-3 py-2 text-xs bg-[#F8F9FA] border border-slate-300 rounded-lg"
                             />
                             <button

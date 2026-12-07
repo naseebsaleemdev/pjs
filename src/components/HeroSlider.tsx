@@ -1,85 +1,220 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
-  Gavel,
-  Pause,
-  Play,
+  Minus,
+  Plus,
+  RotateCcw,
+  Search,
   Ship,
 } from 'lucide-react';
 import { HERO_PORT_IMAGE } from '../data/vehicles';
-import { DestinationPort } from '../types/vehicle';
+import { BodyType, DestinationPort, SteeringSide, Vehicle } from '../types/vehicle';
+import { matchesBodyTypeFilter } from './PortalSidebar';
 
 interface HeroSliderProps {
   selectedPort: DestinationPort;
+  vehicles: Vehicle[];
+  filteredCount: number;
+  portBalanceCount: number;
+  selectedMake: string;
+  selectedBodyType: BodyType;
+  selectedSteering: 'All' | SteeringSide;
+  yearFrom: string;
+  maxFob: string;
+  maxMileage: string;
+  searchQuery: string;
+  onChangeMake: (make: string) => void;
+  onChangeBodyType: (bodyType: BodyType) => void;
+  onChangeSteering: (steering: 'All' | SteeringSide) => void;
+  onChangeYearFrom: (year: string) => void;
+  onChangeMaxFob: (max: string) => void;
+  onChangeMaxMileage: (max: string) => void;
+  onChangeSearchQuery: (q: string) => void;
+  onOpenPortBalance: () => void;
+  onResetFilters: () => void;
   onRequestAuction: () => void;
 }
 
-interface BannerSlide {
+type SearchSectionKey = 'make' | 'body' | 'price' | 'year' | 'mileage';
+
+interface PromoSlide {
   id: string;
-  label: string;
-  kicker: string;
-  headline: string;
-  description: string;
+  tag: string;
+  tagTone: 'crimson' | 'amber' | 'navy';
+  headlineTop: string;
+  headlineHighlight: string;
+  subLine: string;
+  ctaLabel: string;
+  ctaAction: 'stock' | 'port-deals' | 'auction' | 'suv';
   imageUrl: string;
   imageAlt: string;
+  spotlightStatLabel: string;
+  spotlightStatValue: string;
+  spotlightCar?: Vehicle;
 }
+
+const BODY_TYPE_OPTIONS: BodyType[] = [
+  'All',
+  'SUV',
+  'SUV/Crossover',
+  'Sedan',
+  'Hatchback',
+  'Coupe',
+  'Wagon',
+  'Van / Mini Van',
+  'Pickup',
+  'Truck',
+  'Bus',
+  'Mini Bus',
+];
+
+const PRICE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'All', label: 'Any FOB Price' },
+  { value: '10000', label: 'Up to $10,000' },
+  { value: '15000', label: 'Up to $15,000' },
+  { value: '20000', label: 'Up to $20,000' },
+  { value: '30000', label: 'Up to $30,000' },
+  { value: '45000', label: 'Up to $45,000' },
+];
+
+const YEAR_OPTIONS: { value: string; label: string }[] = [
+  { value: 'All', label: 'Any Year' },
+  { value: '2023', label: '2023 & Newer' },
+  { value: '2022', label: '2022 & Newer' },
+  { value: '2021', label: '2021 & Newer' },
+  { value: '2020', label: '2020 & Newer' },
+  { value: '2018', label: '2018 & Newer' },
+  { value: '2015', label: '2015 & Newer' },
+];
+
+const MILEAGE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'All', label: 'Any Mileage' },
+  { value: '30000', label: 'Up to 30,000 km' },
+  { value: '50000', label: 'Up to 50,000 km' },
+  { value: '80000', label: 'Up to 80,000 km' },
+  { value: '120000', label: 'Up to 120,000 km' },
+];
 
 export function HeroSlider({
   selectedPort,
+  vehicles,
+  filteredCount,
+  portBalanceCount,
+  selectedMake,
+  selectedBodyType,
+  selectedSteering,
+  yearFrom,
+  maxFob,
+  maxMileage,
+  searchQuery,
+  onChangeMake,
+  onChangeBodyType,
+  onChangeSteering,
+  onChangeYearFrom,
+  onChangeMaxFob,
+  onChangeMaxMileage,
+  onChangeSearchQuery,
+  onOpenPortBalance,
+  onResetFilters,
   onRequestAuction,
 }: HeroSliderProps) {
-  const slides: BannerSlide[] = [
+  const lowestFobUsd = useMemo(() => {
+    if (vehicles.length === 0) return 4500;
+    return Math.min(...vehicles.map((v) => v.fobUsd));
+  }, [vehicles]);
+
+  const maxDiscountPct = useMemo(() => {
+    const discounts = vehicles.map((v) => v.discountPct ?? 0).filter((d) => d > 0);
+    return discounts.length > 0 ? Math.max(...discounts) : 25;
+  }, [vehicles]);
+
+  const featuredDealCar = useMemo(() => {
+    const discounted = [...vehicles]
+      .filter((v) => (v.discountPct ?? 0) > 0)
+      .sort((a, b) => (b.discountPct ?? 0) - (a.discountPct ?? 0));
+    return discounted[0] ?? vehicles[0];
+  }, [vehicles]);
+
+  const featuredSuvCar = useMemo(() => {
+    return (
+      vehicles.find(
+        (v) => v.bodyType === 'SUV' || v.bodyType === 'SUV/Crossover' || v.bodyType === 'Pickup'
+      ) ?? vehicles[0]
+    );
+  }, [vehicles]);
+
+  const slides: PromoSlide[] = [
     {
-      id: 'yokohama-terminal',
-      label: 'Yokohama Terminal',
-      kicker: `Pjs Venture Co., Ltd. · Yokohama · Nagoya · Kobe · Active Port: ${selectedPort.portName}`,
-      headline: 'Direct Japanese Vehicle Exports, Inspected & Shipped Worldwide',
-      description:
-        'Port-side export yards across Japan with scheduled weekly ocean dispatch and transparent CIF freight to global destinations.',
+      id: 'clearance-campaign',
+      tag: 'HOT EXPORT CAMPAIGN',
+      tagTone: 'crimson',
+      headlineTop: 'JAPAN CLEARANCE DEALS',
+      headlineHighlight: `UP TO ${maxDiscountPct}% OFF FOB`,
+      subLine: `Direct Yard Prices From $${lowestFobUsd.toLocaleString()} · Ready For Immediate Booking`,
+      ctaLabel: 'Shop Hot Deals',
+      ctaAction: 'stock',
       imageUrl: HERO_PORT_IMAGE,
-      imageAlt: 'Yokohama deep-water Ro-Ro vehicle export terminal and ocean carrier ship',
+      imageAlt: 'Yokohama vehicle export terminal and ocean carrier vessel',
+      spotlightStatLabel: 'BEST VALUE UNIT',
+      spotlightStatValue: featuredDealCar
+        ? `$${featuredDealCar.fobUsd.toLocaleString()} FOB`
+        : `$${lowestFobUsd.toLocaleString()} FOB`,
+      spotlightCar: featuredDealCar,
     },
     {
-      id: 'roro-freight',
-      label: 'Ocean Ro-Ro Freight',
-      kicker: 'Scheduled Deep-Sea Voyages · Dedicated Ro-Ro & 20ft Container Lines',
-      headline: 'Reliable Maritime Logistics From Japan to Over 90 Global Ports',
-      description:
-        'Secured deck space on major roll-on/roll-off car carriers with marine transit coverage and live port documentation tracking.',
+      id: 'roro-dispatch',
+      tag: 'WEEKLY VESSEL SCHEDULE',
+      tagTone: 'amber',
+      headlineTop: `YOKOHAMA → ${selectedPort.portName.toUpperCase()}`,
+      headlineHighlight: 'DIRECT RO-RO FREIGHT',
+      subLine: 'JEVIC & JAAI Pre-Export Certified · Instant Live CIF Calculator',
+      ctaLabel: `View Port Deals (${portBalanceCount})`,
+      ctaAction: 'port-deals',
       imageUrl: '/src/assets/images/hero_roro_vessel_1795612263313.jpg',
-      imageAlt: 'Deep-sea Ro-Ro ocean carrier cargo vessel sailing across calm Pacific waters at sunset',
+      imageAlt: 'Deep-sea Ro-Ro ocean carrier vessel sailing across calm waters',
+      spotlightStatLabel: 'ACTIVE PORT',
+      spotlightStatValue: selectedPort.portName,
     },
     {
-      id: 'pre-export-inspection',
-      label: 'JEVIC & JAAI Inspection',
-      kicker: 'Certified Export Compliance · Radiation · Odometer · Structural Audit',
-      headline: 'Verified Pre-Export Inspection Before Every Vessel Departure',
-      description:
-        'Independent JEVIC, JAAI, and QISJ clearance checks ensure strict destination compliance before your shipment leaves Japan.',
+      id: 'auction-access',
+      tag: 'DIRECT AUCTION ACCESS',
+      tagTone: 'navy',
+      headlineTop: 'USS · TAA · HAA LIVE',
+      headlineHighlight: '150,000+ WEEKLY UNITS',
+      subLine: 'Bid Direct From Japanese Auction Floors With Full Inspection Sheets',
+      ctaLabel: 'Request Auction Access',
+      ctaAction: 'auction',
       imageUrl: '/src/assets/images/hero_export_inspection_1795612263493.jpg',
-      imageAlt: 'Certified Japanese automotive pre-export inspection facility in Yokohama',
+      imageAlt: 'Pre-export Japanese automotive inspection facility',
+      spotlightStatLabel: 'BUYER DESK',
+      spotlightStatValue: '0% Hidden Fees',
     },
     {
-      id: 'nagoya-container-port',
-      label: 'Auction & Port Dispatch',
-      kicker: 'Direct USS · TAA · HAA Auction Access · Nagoya Container Terminal',
-      headline: 'Fast Customs Clearance & Export Documentation Under One Roof',
-      description:
-        'From Japanese auction floor bidding to Export Certificate deregistration and Bill of Lading courier dispatch.',
+      id: 'suv-fleet',
+      tag: '4x4 & COMMERCIAL STOCK',
+      tagTone: 'crimson',
+      headlineTop: 'PRADO · HILUX · HIACE',
+      headlineHighlight: 'HIGH-DEMAND EXPORTS',
+      subLine: 'Inspected Diesel & Hybrid Fleet Stocked Across Yokohama & Nagoya',
+      ctaLabel: 'Browse 4x4 & Vans',
+      ctaAction: 'suv',
       imageUrl: '/src/assets/images/hero_container_logistics_1795612264707.jpg',
-      imageAlt: 'Nagoya deep-water international maritime container and freight shipping port',
+      imageAlt: 'Nagoya container and automotive shipping port terminal',
+      spotlightStatLabel: 'FEATURED STOCK',
+      spotlightStatValue: featuredSuvCar
+        ? `${featuredSuvCar.year} ${featuredSuvCar.make}`
+        : 'Toyota & Isuzu',
+      spotlightCar: featuredSuvCar,
     },
   ];
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
-  const [isManualPaused, setIsManualPaused] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [openSection, setOpenSection] = useState<SearchSectionKey | null>(null);
   const touchStartXRef = useRef<number | null>(null);
-
-  const isPaused = isHovered || isManualPaused;
 
   const goPrev = useCallback(() => {
     setActiveIndex((prev) => (prev - 1 + slides.length) % slides.length);
@@ -90,7 +225,7 @@ export function HeroSlider({
   }, [slides.length]);
 
   useEffect(() => {
-    if (isPaused || slides.length <= 1) return;
+    if (isHovered || slides.length <= 1) return;
     if (
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -103,12 +238,48 @@ export function HeroSlider({
     }, 5500);
 
     return () => window.clearInterval(timer);
-  }, [isPaused, slides.length]);
+  }, [isHovered, slides.length]);
 
   const currentSlide = slides[activeIndex] ?? slides[0];
 
+  const makeCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    vehicles.forEach((v) => {
+      map.set(v.make, (map.get(v.make) ?? 0) + 1);
+    });
+    return Array.from(map.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [vehicles]);
+
+  const hasActiveSearchFilters =
+    selectedMake !== 'All' ||
+    selectedBodyType !== 'All' ||
+    selectedSteering !== 'All' ||
+    yearFrom !== 'All' ||
+    maxFob !== 'All' ||
+    maxMileage !== 'All' ||
+    searchQuery.trim().length > 0;
+
   const handleBrowseInventory = () => {
     document.getElementById('stock-list')?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const handleSlideCta = (action: PromoSlide['ctaAction']) => {
+    if (action === 'port-deals') {
+      onOpenPortBalance();
+      return;
+    }
+    if (action === 'auction') {
+      onRequestAuction();
+      return;
+    }
+    if (action === 'suv') {
+      onChangeBodyType('SUV');
+    }
+    handleBrowseInventory();
+  };
+
+  const toggleSection = (key: SearchSectionKey) => {
+    setOpenSection((prev) => (prev === key ? null : key));
   };
 
   const handleTouchStart = (e: React.TouchEvent<HTMLElement>) => {
@@ -131,6 +302,13 @@ export function HeroSlider({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')
+    ) {
+      return;
+    }
     if (e.key === 'ArrowLeft') {
       e.preventDefault();
       goPrev();
@@ -140,9 +318,38 @@ export function HeroSlider({
     }
   };
 
+  const activeMakeLabel =
+    selectedMake !== 'All' && searchQuery.trim()
+      ? `${selectedMake} · "${searchQuery.trim()}"`
+      : selectedMake !== 'All'
+      ? selectedMake
+      : searchQuery.trim()
+      ? `Keyword: "${searchQuery.trim()}"`
+      : null;
+
+  const activePriceLabel =
+    maxFob === 'All'
+      ? null
+      : PRICE_OPTIONS.find((p) => p.value === maxFob)?.label ??
+        `Up to $${Number(maxFob).toLocaleString()}`;
+
+  const activeYearLabel = yearFrom === 'All' ? null : `${yearFrom} & Newer`;
+
+  const activeMileageLabel =
+    maxMileage === 'All'
+      ? null
+      : MILEAGE_OPTIONS.find((m) => m.value === maxMileage)?.label ??
+        `Up to ${Number(maxMileage).toLocaleString()} km`;
+
+  const tagStyleMap: Record<PromoSlide['tagTone'], string> = {
+    crimson: 'bg-[#DC2626] text-white',
+    amber: 'bg-amber-400 text-slate-950',
+    navy: 'bg-[#0F172A] text-white border border-white/25',
+  };
+
   return (
     <section
-      aria-label="Pjs Venture Export Showcase Slider"
+      aria-label="Pjs Venture Export Campaign Slider"
       aria-roledescription="carousel"
       tabIndex={0}
       onKeyDown={handleKeyDown}
@@ -152,10 +359,10 @@ export function HeroSlider({
       onMouseLeave={() => setIsHovered(false)}
       onFocus={() => setIsHovered(true)}
       onBlur={() => setIsHovered(false)}
-      className="relative w-full bg-slate-950 border-b border-slate-800 overflow-hidden focus:outline-none"
+      className="relative w-full bg-slate-900 border-b border-slate-200 overflow-hidden focus:outline-none"
     >
-      <div className="relative min-h-[340px] sm:min-h-[410px] lg:min-h-[470px] flex items-end">
-        {/* Background Widescreen Image Slides */}
+      <div className="relative min-h-[430px] lg:min-h-[455px] flex items-center">
+        {/* Bright Full-Bleed Promotional Background Slides */}
         {slides.map((slide, idx) => {
           const isActive = idx === activeIndex;
           const hasError = failedImages[slide.id];
@@ -185,171 +392,506 @@ export function HeroSlider({
                 </div>
               )}
 
-              {/* Contrast Scrims for Legibility while Preserving Clear Photography */}
+              {/* Light Editorial Vignette Only — Keeps Photography Crisp & Bright Like BE FORWARD / SBT */}
               <div
                 aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/45 to-slate-950/15"
-              />
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-t from-slate-950/88 via-slate-950/25 to-transparent"
+                className="absolute inset-0 bg-gradient-to-r from-slate-950/35 via-slate-950/25 to-slate-950/65"
               />
             </div>
           );
         })}
 
-        {/* Floating Edge Arrows (Desktop / Tablet) */}
-        <button
-          type="button"
-          onClick={goPrev}
-          aria-label="Previous banner slide"
-          className="hidden md:flex items-center justify-center absolute left-4 lg:left-6 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-slate-950/55 hover:bg-slate-950/85 text-white border border-white/20 backdrop-blur-xs transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-        >
-          <ChevronLeft className="w-5 h-5" />
-        </button>
+        {/* Foreground Split: SBT-Style Stacked Search Box (Left) + Promotional Ad Banner Card (Right) */}
+        <div className="relative z-10 w-full max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-6">
+            {/* Left Floating Stacked Search Card */}
+            <div className="w-full lg:w-[365px] shrink-0 bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden text-slate-900">
+              {/* Card Header */}
+              <div className="bg-[#0F172A] px-4 py-2.5 text-white flex items-center justify-between gap-2">
+                <div className="flex items-baseline gap-1.5">
+                  <span className="font-display text-base font-bold tabular-nums text-white">
+                    {filteredCount.toLocaleString()}
+                  </span>
+                  <span className="text-xs font-medium text-slate-200">
+                    {filteredCount === 1 ? 'Car Available' : 'Cars Available'}
+                  </span>
+                </div>
 
-        <button
-          type="button"
-          onClick={goNext}
-          aria-label="Next banner slide"
-          className="hidden md:flex items-center justify-center absolute right-4 lg:right-6 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-slate-950/55 hover:bg-slate-950/85 text-white border border-white/20 backdrop-blur-xs transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-        >
-          <ChevronRight className="w-5 h-5" />
-        </button>
-
-        {/* Foreground Editorial Copy & Thumbnail Controls */}
-        <div className="relative z-10 w-full max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-16 pt-16 pb-6 lg:pb-8">
-          <div className="max-w-2xl">
-            <p className="text-xs font-medium tracking-wide text-slate-200/90">
-              {currentSlide.kicker}
-            </p>
-
-            <h1 className="mt-2 font-display text-2xl sm:text-4xl lg:text-[2.65rem] font-bold tracking-tight text-white leading-[1.12] [text-wrap:balance]">
-              {currentSlide.headline}
-            </h1>
-
-            <p className="mt-2.5 text-sm sm:text-base text-slate-200 leading-relaxed max-w-xl">
-              {currentSlide.description}
-            </p>
-
-            <div className="mt-5 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={handleBrowseInventory}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-              >
-                <span>Browse Inventory</span>
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </button>
-
-              <button
-                type="button"
-                onClick={onRequestAuction}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-slate-950/55 hover:bg-slate-950/80 border border-white/25 rounded-lg backdrop-blur-xs transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-              >
-                <Gavel className="w-4 h-4 text-slate-200" aria-hidden="true" />
-                <span>Request Auction Access</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Bottom Image Thumbnail & Indicator Strip */}
-          <div className="mt-7 pt-4 border-t border-white/15 flex items-center justify-between gap-4">
-            {/* Desktop Thumbnail Previews */}
-            <div
-              className="hidden sm:flex items-center gap-2.5 overflow-x-auto"
-              role="tablist"
-              aria-label="Choose showcase slide"
-            >
-              {slides.map((slide, idx) => {
-                const active = idx === activeIndex;
-                return (
+                <div className="flex items-center gap-2.5 shrink-0">
+                  {hasActiveSearchFilters && (
+                    <button
+                      type="button"
+                      onClick={onResetFilters}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-300 hover:text-white cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                      <span>Reset</span>
+                    </button>
+                  )}
                   <button
-                    key={slide.id}
                     type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setActiveIndex(idx)}
-                    className={`group flex items-center gap-2.5 pr-3 pl-1.5 py-1.5 rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      active
-                        ? 'bg-white/15 border-white/60 text-white'
-                        : 'bg-slate-950/45 border-white/15 text-slate-300 hover:bg-slate-950/70 hover:text-white'
-                    }`}
+                    onClick={onOpenPortBalance}
+                    className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 cursor-pointer tabular-nums"
                   >
-                    <span className="w-11 h-7 rounded overflow-hidden bg-slate-800 shrink-0 block">
-                      {!failedImages[slide.id] ? (
-                        <img
-                          src={slide.imageUrl}
-                          alt=""
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <span className="w-full h-full flex items-center justify-center">
-                          <Ship className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-xs font-medium">{slide.label}</span>
+                    Port Deals ({portBalanceCount}) →
                   </button>
-                );
-              })}
+                </div>
+              </div>
+
+              {/* Steering Quick Switch */}
+              <div className="px-4 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  Steering
+                </span>
+                <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+                  {(['All', 'RHD', 'LHD'] as const).map((side) => {
+                    const active = selectedSteering === side;
+                    return (
+                      <button
+                        key={side}
+                        type="button"
+                        onClick={() => onChangeSteering(side)}
+                        className={`px-2.5 py-0.5 text-[11px] font-semibold rounded transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#0F172A] text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {side}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 5 Stacked Bordered Accordion Rows */}
+              <div className="p-3.5 space-y-2.5">
+                <div className="border border-slate-200 rounded-lg overflow-hidden divide-y divide-slate-200 bg-white">
+                  {/* 1. Make & Model */}
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => toggleSection('make')}
+                      aria-expanded={openSection === 'make'}
+                      className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      <span
+                        className={`text-[13px] truncate ${
+                          activeMakeLabel ? 'font-semibold text-slate-900' : 'text-slate-500'
+                        }`}
+                      >
+                        {activeMakeLabel ?? 'Select a Make and Model'}
+                      </span>
+                      <span className="w-5 h-5 rounded-full border border-slate-300 flex items-center justify-center text-slate-500 shrink-0">
+                        {openSection === 'make' ? (
+                          <Minus className="w-3 h-3" />
+                        ) : (
+                          <Plus className="w-3 h-3" />
+                        )}
+                      </span>
+                    </button>
+
+                    {openSection === 'make' && (
+                      <div className="px-3 py-2.5 bg-slate-50 border-t border-slate-200 space-y-2">
+                        <input
+                          type="text"
+                          aria-label="Model or Chassis Code"
+                          value={searchQuery}
+                          onChange={(e) => onChangeSearchQuery(e.target.value)}
+                          placeholder="Model or chassis (e.g. Prado, Hiace)..."
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#B91C1C]"
+                        />
+                        <div className="max-h-32 overflow-y-auto grid grid-cols-2 gap-1.5 pr-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onChangeMake('All');
+                              setOpenSection(null);
+                            }}
+                            className={`px-2 py-1 rounded text-xs font-medium text-left flex items-center justify-between cursor-pointer ${
+                              selectedMake === 'All'
+                                ? 'bg-[#B91C1C] text-white'
+                                : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-300'
+                            }`}
+                          >
+                            <span>All Makes</span>
+                            <span className="font-mono text-[10px] opacity-80 tabular-nums">
+                              {vehicles.length}
+                            </span>
+                          </button>
+                          {makeCounts.map(([make, count]) => {
+                            const active = selectedMake === make;
+                            return (
+                              <button
+                                key={make}
+                                type="button"
+                                onClick={() => {
+                                  onChangeMake(active ? 'All' : make);
+                                  setOpenSection(null);
+                                }}
+                                className={`px-2 py-1 rounded text-xs font-medium text-left flex items-center justify-between gap-1 cursor-pointer ${
+                                  active
+                                    ? 'bg-[#B91C1C] text-white'
+                                    : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-300'
+                                }`}
+                              >
+                                <span className="truncate">{make}</span>
+                                <span className="font-mono text-[10px] opacity-80 tabular-nums shrink-0">
+                                  {count}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2. Body Type */}
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => toggleSection('body')}
+                      aria-expanded={openSection === 'body'}
+                      className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      <span
+                        className={`text-[13px] truncate ${
+                          selectedBodyType !== 'All'
+                            ? 'font-semibold text-slate-900'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        {selectedBodyType !== 'All' ? selectedBodyType : 'Select Body Type'}
+                      </span>
+                      <span className="w-5 h-5 rounded-full border border-slate-300 flex items-center justify-center text-slate-500 shrink-0">
+                        {openSection === 'body' ? (
+                          <Minus className="w-3 h-3" />
+                        ) : (
+                          <Plus className="w-3 h-3" />
+                        )}
+                      </span>
+                    </button>
+
+                    {openSection === 'body' && (
+                      <div className="px-3 py-2 bg-slate-50 border-t border-slate-200 max-h-40 overflow-y-auto grid grid-cols-2 gap-1.5">
+                        {BODY_TYPE_OPTIONS.map((body) => {
+                          const active = selectedBodyType === body;
+                          const count =
+                            body === 'All'
+                              ? vehicles.length
+                              : vehicles.filter((v) => matchesBodyTypeFilter(v.bodyType, body)).length;
+                          return (
+                            <button
+                              key={body}
+                              type="button"
+                              onClick={() => {
+                                onChangeBodyType(body);
+                                setOpenSection(null);
+                              }}
+                              className={`px-2 py-1 rounded text-xs font-medium text-left flex items-center justify-between gap-1 cursor-pointer ${
+                                active
+                                  ? 'bg-[#B91C1C] text-white'
+                                  : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-300'
+                              }`}
+                            >
+                              <span className="truncate">
+                                {body === 'All' ? 'All Body Types' : body}
+                              </span>
+                              <span className="font-mono text-[10px] opacity-80 tabular-nums shrink-0">
+                                {count}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 3. Vehicle Price Range */}
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => toggleSection('price')}
+                      aria-expanded={openSection === 'price'}
+                      className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      <span
+                        className={`text-[13px] truncate ${
+                          activePriceLabel ? 'font-semibold text-slate-900' : 'text-slate-500'
+                        }`}
+                      >
+                        {activePriceLabel ?? 'Select Vehicle Price Range'}
+                      </span>
+                      <span className="w-5 h-5 rounded-full border border-slate-300 flex items-center justify-center text-slate-500 shrink-0">
+                        {openSection === 'price' ? (
+                          <Minus className="w-3 h-3" />
+                        ) : (
+                          <Plus className="w-3 h-3" />
+                        )}
+                      </span>
+                    </button>
+
+                    {openSection === 'price' && (
+                      <div className="px-3 py-2 bg-slate-50 border-t border-slate-200 grid grid-cols-2 gap-1.5">
+                        {PRICE_OPTIONS.map((opt) => {
+                          const active = maxFob === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => {
+                                onChangeMaxFob(opt.value);
+                                setOpenSection(null);
+                              }}
+                              className={`px-2 py-1 rounded text-xs font-medium text-left cursor-pointer ${
+                                active
+                                  ? 'bg-[#B91C1C] text-white'
+                                  : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-300'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 4. Year Range */}
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => toggleSection('year')}
+                      aria-expanded={openSection === 'year'}
+                      className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      <span
+                        className={`text-[13px] truncate ${
+                          activeYearLabel ? 'font-semibold text-slate-900' : 'text-slate-500'
+                        }`}
+                      >
+                        {activeYearLabel ?? 'Select Year Range'}
+                      </span>
+                      <span className="w-5 h-5 rounded-full border border-slate-300 flex items-center justify-center text-slate-500 shrink-0">
+                        {openSection === 'year' ? (
+                          <Minus className="w-3 h-3" />
+                        ) : (
+                          <Plus className="w-3 h-3" />
+                        )}
+                      </span>
+                    </button>
+
+                    {openSection === 'year' && (
+                      <div className="px-3 py-2 bg-slate-50 border-t border-slate-200 grid grid-cols-2 gap-1.5">
+                        {YEAR_OPTIONS.map((opt) => {
+                          const active = yearFrom === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => {
+                                onChangeYearFrom(opt.value);
+                                setOpenSection(null);
+                              }}
+                              className={`px-2 py-1 rounded text-xs font-medium text-left cursor-pointer ${
+                                active
+                                  ? 'bg-[#B91C1C] text-white'
+                                  : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-300'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 5. Mileage (km) */}
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => toggleSection('mileage')}
+                      aria-expanded={openSection === 'mileage'}
+                      className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      <span
+                        className={`text-[13px] truncate ${
+                          activeMileageLabel ? 'font-semibold text-slate-900' : 'text-slate-500'
+                        }`}
+                      >
+                        {activeMileageLabel ?? 'Select Mileage (km)'}
+                      </span>
+                      <span className="w-5 h-5 rounded-full border border-slate-300 flex items-center justify-center text-slate-500 shrink-0">
+                        {openSection === 'mileage' ? (
+                          <Minus className="w-3 h-3" />
+                        ) : (
+                          <Plus className="w-3 h-3" />
+                        )}
+                      </span>
+                    </button>
+
+                    {openSection === 'mileage' && (
+                      <div className="px-3 py-2 bg-slate-50 border-t border-slate-200 grid grid-cols-2 gap-1.5">
+                        {MILEAGE_OPTIONS.map((opt) => {
+                          const active = maxMileage === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => {
+                                onChangeMaxMileage(opt.value);
+                                setOpenSection(null);
+                              }}
+                              className={`px-2 py-1 rounded text-xs font-medium text-left cursor-pointer ${
+                                active
+                                  ? 'bg-[#B91C1C] text-white'
+                                  : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-300'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Full-Width Crimson Search CTA */}
+                <button
+                  type="button"
+                  onClick={handleBrowseInventory}
+                  className="w-full py-2.5 px-4 bg-[#B91C1C] hover:bg-[#991B1B] text-white text-sm font-bold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-sm tabular-nums"
+                >
+                  <Search className="w-4 h-4" aria-hidden="true" />
+                  <span>Search ({filteredCount})</span>
+                </button>
+              </div>
             </div>
 
-            {/* Mobile Dot Indicators */}
-            <div className="flex sm:hidden items-center gap-2" role="tablist" aria-label="Choose showcase slide">
-              {slides.map((slide, idx) => {
-                const active = idx === activeIndex;
-                return (
-                  <button
-                    key={slide.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    aria-label={slide.label}
-                    onClick={() => setActiveIndex(idx)}
-                    className={`h-2.5 rounded-full transition-all cursor-pointer ${
-                      active ? 'w-7 bg-white' : 'w-2.5 bg-white/40 hover:bg-white/65'
-                    }`}
-                  />
-                );
-              })}
-            </div>
+            {/* Right Promotional Ad Banner Zone (BE FORWARD / SBT Japan / Car Junction Style — No Corporate Paragraph Clutter) */}
+            <div className="flex-1 min-w-0 flex flex-col justify-between gap-6 lg:items-end text-left lg:text-right">
+              {/* Crisp Graphic Ad Callout Card */}
+              <div className="max-w-xl w-full lg:ml-auto bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-2xl p-5 sm:p-6 shadow-2xl">
+                <div className="flex flex-wrap items-center lg:justify-end gap-2">
+                  <span
+                    className={`inline-block px-2.5 py-0.5 rounded text-[11px] font-extrabold tracking-wider uppercase ${tagStyleMap[currentSlide.tagTone]}`}
+                  >
+                    {currentSlide.tag}
+                  </span>
+                  <span className="text-[11px] font-mono font-semibold text-amber-300 uppercase tracking-wide">
+                    {currentSlide.spotlightStatLabel}: {currentSlide.spotlightStatValue}
+                  </span>
+                </div>
 
-            {/* Counter + Pause / Mobile Prev-Next */}
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="font-mono text-xs text-slate-200 tabular-nums mr-1">
-                0{activeIndex + 1} / 0{slides.length}
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsManualPaused((prev) => !prev)}
-                aria-label={isManualPaused ? 'Resume slideshow' : 'Pause slideshow'}
-                title={isManualPaused ? 'Resume slideshow' : 'Pause slideshow'}
-                className="p-2 rounded-lg bg-slate-950/55 hover:bg-slate-950/85 text-white border border-white/20 transition-colors cursor-pointer"
-              >
-                {isManualPaused ? (
-                  <Play className="w-3.5 h-3.5" />
-                ) : (
-                  <Pause className="w-3.5 h-3.5" />
+                <h1 className="mt-3 font-display text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight text-white uppercase leading-[1.08]">
+                  <span className="block text-slate-100 text-lg sm:text-xl font-bold tracking-wide">
+                    {currentSlide.headlineTop}
+                  </span>
+                  <span className="block text-amber-300 mt-0.5">
+                    {currentSlide.headlineHighlight}
+                  </span>
+                </h1>
+
+                <p className="mt-2 text-xs sm:text-sm font-medium text-slate-200">
+                  {currentSlide.subLine}
+                </p>
+
+                {/* Optional Compact Featured Deal Spotlight Mini-Strip (Ad-style Merchandising) */}
+                {currentSlide.spotlightCar && (
+                  <div className="mt-4 p-2.5 rounded-xl bg-white/10 border border-white/15 flex items-center justify-between gap-3 text-left">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <img
+                        src={
+                          currentSlide.spotlightCar.imageUrl ||
+                          currentSlide.spotlightCar.galleryImages?.[0] ||
+                          currentSlide.imageUrl
+                        }
+                        alt={`${currentSlide.spotlightCar.year} ${currentSlide.spotlightCar.make} ${currentSlide.spotlightCar.model}`}
+                        className="w-16 h-11 rounded-lg object-cover shrink-0 bg-slate-800"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate">
+                          {currentSlide.spotlightCar.year} {currentSlide.spotlightCar.make}{' '}
+                          {currentSlide.spotlightCar.model}
+                        </p>
+                        <p className="text-[11px] text-slate-300 font-mono truncate tabular-nums">
+                          {currentSlide.spotlightCar.yardPort} Yard ·{' '}
+                          {currentSlide.spotlightCar.mileageKm.toLocaleString()} km
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="block text-[10px] uppercase tracking-wider text-amber-300 font-bold">
+                        FOB Price
+                      </span>
+                      <span className="font-mono text-sm font-extrabold text-white tabular-nums">
+                        ${currentSlide.spotlightCar.fobUsd.toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
                 )}
-              </button>
-              <button
-                type="button"
-                onClick={goPrev}
-                aria-label="Previous slide"
-                className="md:hidden p-2 rounded-lg bg-slate-950/55 hover:bg-slate-950/85 text-white border border-white/20 transition-colors cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={goNext}
-                aria-label="Next slide"
-                className="md:hidden p-2 rounded-lg bg-slate-950/55 hover:bg-slate-950/85 text-white border border-white/20 transition-colors cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
+
+                <div className="mt-4 flex flex-wrap items-center lg:justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={() => handleSlideCta(currentSlide.ctaAction)}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-bold uppercase tracking-wide text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-md"
+                  >
+                    <span>{currentSlide.ctaLabel}</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Clean Minimal Ad-Slider Controls (Dots + Prev/Next Chevrons Only) */}
+              <div className="flex items-center justify-between lg:justify-end gap-4 w-full max-w-xl lg:ml-auto">
+                <div
+                  className="flex items-center gap-2"
+                  role="tablist"
+                  aria-label="Choose promotional slide"
+                >
+                  {slides.map((slide, idx) => {
+                    const active = idx === activeIndex;
+                    return (
+                      <button
+                        key={slide.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        aria-label={slide.headlineTop}
+                        onClick={() => setActiveIndex(idx)}
+                        className={`h-2 rounded-full transition-all cursor-pointer ${
+                          active
+                            ? 'w-8 bg-amber-400'
+                            : 'w-2.5 bg-white/45 hover:bg-white/80'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={goPrev}
+                    aria-label="Previous promotion"
+                    className="w-8 h-8 rounded-full bg-slate-950/65 hover:bg-slate-950 text-white border border-white/25 flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={goNext}
+                    aria-label="Next promotion"
+                    className="w-8 h-8 rounded-full bg-slate-950/65 hover:bg-slate-950 text-white border border-white/25 flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>

@@ -66,12 +66,12 @@ const REVIEWS_DATA = [
   },
   {
     id: 'r6',
-    buyerName: 'Bilal Qureshi',
-    company: 'Indus Auto Traders · Karachi, Pakistan',
-    vehicle: '2019 Toyota Vitz 1.3F (Port Qasim Balance)',
+    buyerName: 'Andre Campbell',
+    company: 'Caribbean Horizon Motors · Kingston, Jamaica',
+    vehicle: '2019 Toyota Vitz 1.3F (Port Balance)',
     date: 'August 2026',
     quote:
-      'Clean booking deposit at Yokohama and smooth final settlement on vessel arrival at Port Qasim.',
+      'Clean booking deposit and smooth final settlement on vessel arrival at Kingston Port Bustamante.',
   },
 ];
 
@@ -101,12 +101,12 @@ const OFFICE_LOCATIONS = [
     hours: 'Mon–Sat 08:30–17:30 EAT',
   },
   {
-    country: 'Pakistan',
-    city: 'Karachi Port Qasim Desk',
-    address: 'Mai Kolachi Road, Port Qasim & KPT Liaison Office, Karachi',
-    phone: '+92-21-3560-0000',
-    email: 'karachi@pjsventure.jp',
-    hours: 'Mon–Sat 09:30–18:30 PKT',
+    country: 'Sri Lanka',
+    city: 'Colombo Port Desk',
+    address: 'Fort Maritime Liaison Office, Colombo',
+    phone: '+94-11-230-0000',
+    email: 'colombo@pjsventure.jp',
+    hours: 'Mon–Sat 09:00–18:00 IST',
   },
   {
     country: 'United Arab Emirates',
@@ -129,7 +129,7 @@ const OFFICE_LOCATIONS = [
 const NEWS_DISPATCHES = [
   {
     date: 'November 2026',
-    title: 'Port Balance Fleet Expanded for Mombasa, Dar es Salaam & Port Qasim',
+    title: 'Port Balance Fleet Expanded for Mombasa, Dar es Salaam & Kingston',
     summary:
       'Selected Toyota Hiace, Prius, Vitz, and Mitsubishi Pajero Sport units are now pre-allocated on vessel arrivals with Booking Deposit + Balance at Destination Port terms.',
   },
@@ -396,7 +396,7 @@ export function NewsNewsletterPage({
                 >
                   <option value="Mombasa, Kenya">Mombasa, Kenya</option>
                   <option value="Dar es Salaam, Tanzania">Dar es Salaam, Tanzania</option>
-                  <option value="Port Qasim (Karachi), Pakistan">Port Qasim, Pakistan</option>
+                  <option value="Colombo, Sri Lanka">Colombo, Sri Lanka</option>
                   <option value="Jebel Ali (Dubai), UAE">Jebel Ali, UAE</option>
                   <option value="Kingston, Jamaica">Kingston, Jamaica</option>
                   <option value="Durban, South Africa">Durban, South Africa</option>
@@ -439,6 +439,7 @@ export function SitemapPage({ onNavigate }: BrandPageProps) {
         { label: 'Damage Condition Report', route: { name: 'page', slug: 'condition-report' } },
         { label: 'Shipping Ports & Schedule', route: { name: 'ports' } },
         { label: 'How to Buy Guide', route: { name: 'how-to-buy' } },
+        { label: 'Bank Information', route: { name: 'page', slug: 'bank-information' } },
       ],
     },
     {

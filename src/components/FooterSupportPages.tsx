@@ -487,12 +487,12 @@ const HELP_FAQS = [
   {
     category: 'Port Balance Terms',
     q: 'How do Port Balance cars work?',
-    a: 'Port Balance units are already shipped or arriving at designated destination ports (such as Dar es Salaam, Mombasa, Karachi Port Qasim, or Jebel Ali). You pay a Booking Deposit upfront to lock the unit and settle the remaining Port Balance upon arrival/clearance.',
+    a: 'Port Balance units are already shipped or arriving at designated destination ports (such as Dar es Salaam, Mombasa, Kingston, or Jebel Ali). You pay a Booking Deposit upfront to lock the unit and settle the remaining Port Balance upon arrival/clearance.',
   },
   {
     category: 'Payment & TT Wire',
     q: 'What payment methods does Pjs Venture accept?',
-    a: 'All exports settle via Telegraphic Transfer (TT Bank Wire) directly to Pjs Venture Co., Ltd. corporate accounts in Japan, or via irrevocable Letter of Credit (L/C) for approved dealership bulk orders.',
+    a: 'All exports settle via Telegraphic Transfer (TT Bank Wire) or ACH electronic transfer directly to our verified Bank of America corporate account under PJS Ventures (Account: 483102761013, Routing: 021000322, SWIFT: BOFAUS3N), or via irrevocable Letter of Credit (L/C) for approved dealership bulk orders.',
   },
   {
     category: 'Inspections & Odometers',

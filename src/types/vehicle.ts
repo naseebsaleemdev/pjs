@@ -44,6 +44,7 @@ export type FooterPageSlug =
   | 'claims-policy'
   | 'anti-social-policy'
   | 'security-export-control'
+  | 'bank-information'
   | 'sitemap';
 
 export type PageRoute =

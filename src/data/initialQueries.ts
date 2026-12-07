@@ -51,7 +51,7 @@ export const INITIAL_PORTAL_QUERIES: PortalQuery[] = [
     vehicleRefs: ['PJV-84372', 'PJV-83855'],
     estimatedCifUsd: 28940,
     notes: 'TT bank transfer completed. Consignee details attached for Bill of Lading.',
-    adminNote: 'Payment cleared at MUFG Yokohama. Booked on NYK Ro-Ro sailing Dec 02.',
+    adminNote: 'Payment cleared at Bank of America (BOFAUS3N). Booked on NYK Ro-Ro sailing Dec 02.',
     createdAt: '2026-11-22 14:20 JST',
   },
 ];

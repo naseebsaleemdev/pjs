@@ -51,7 +51,7 @@ const POLICY_PAGES: Record<PolicyPageSlug, PolicyPageContent> = {
       {
         heading: '2. Port Balance Flexibility on Select Arrivals',
         paragraphs: [
-          'Dealerships and private buyers importing to Mombasa, Dar es Salaam, Karachi Port Qasim, and Jebel Ali can reserve incoming or port-arrived inventory with a Booking Deposit and settle the remaining Port Balance at destination.',
+          'Dealerships and private buyers importing to Mombasa, Dar es Salaam, Kingston, and Jebel Ali can reserve incoming or port-arrived inventory with a Booking Deposit and settle the remaining Port Balance at destination.',
         ],
       },
       {
@@ -104,7 +104,7 @@ const POLICY_PAGES: Record<PolicyPageSlug, PolicyPageContent> = {
       {
         heading: 'Five Strategic Japanese Departure Yards',
         paragraphs: [
-          'Operating active stock yards near Yokohama, Nagoya, Kobe, Osaka, and Hakata enables fast vessel turnaround to Mombasa, Dar es Salaam, Durban, Kingston, Port Qasim, Colombo, and Jebel Ali.',
+          'Operating active stock yards near Yokohama, Nagoya, Kobe, Osaka, and Hakata enables fast vessel turnaround to Mombasa, Dar es Salaam, Durban, Kingston, Colombo, and Jebel Ali.',
         ],
       },
     ],

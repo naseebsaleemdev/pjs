@@ -17,6 +17,7 @@ import {
 import { AdminPortalPage } from './components/AdminPortalPage';
 import { AuctionOrderSection } from './components/AuctionOrderSection';
 import { AuctionPage } from './components/AuctionPage';
+import { BankInformationPage } from './components/BankInformationPage';
 import { BlogListPage } from './components/BlogListPage';
 import { BlogSinglePage } from './components/BlogSinglePage';
 import { ChassisReportPage } from './components/ChassisReportPage';
@@ -172,6 +173,7 @@ const FOOTER_PAGE_SLUGS: FooterPageSlug[] = [
   'claims-policy',
   'anti-social-policy',
   'security-export-control',
+  'bank-information',
   'sitemap',
 ];
 
@@ -842,6 +844,7 @@ export default function App() {
   const [selectedSteering, setSelectedSteering] = useState<'All' | SteeringSide>('All');
   const [yearFrom, setYearFrom] = useState<string>('All');
   const [maxFob, setMaxFob] = useState<string>('All');
+  const [maxMileage, setMaxMileage] = useState<string>('All');
   const [priceBracket, setPriceBracket] = useState<PriceBracket>('all');
   const [discountBracket, setDiscountBracket] = useState<DiscountBracket>('all');
   const [specialFilter, setSpecialFilter] = useState<SpecialFilter>('all');
@@ -1011,6 +1014,7 @@ export default function App() {
       if (selectedYard !== 'All' && v.yardPort !== selectedYard) return false;
       if (yearFrom !== 'All' && v.year < Number(yearFrom)) return false;
       if (maxFob !== 'All' && v.fobUsd > Number(maxFob)) return false;
+      if (maxMileage !== 'All' && v.mileageKm > Number(maxMileage)) return false;
       if (!matchesPriceBracket(v.fobUsd, priceBracket)) return false;
       if (!matchesDiscountBracket(v.discountPct, discountBracket)) return false;
       if (!matchesSpecialCategory(v, specialFilter)) return false;
@@ -1045,6 +1049,7 @@ export default function App() {
     selectedYard,
     yearFrom,
     maxFob,
+    maxMileage,
     priceBracket,
     discountBracket,
     specialFilter,
@@ -1487,6 +1492,7 @@ export default function App() {
     setSelectedSteering('All');
     setYearFrom('All');
     setMaxFob('All');
+    setMaxMileage('All');
     setPriceBracket('all');
     setDiscountBracket('all');
     setSpecialFilter('all');
@@ -1526,6 +1532,25 @@ export default function App() {
           <>
             <HeroSlider
               selectedPort={selectedPort}
+              vehicles={japanYardVehicles}
+              filteredCount={filteredVehicles.length}
+              portBalanceCount={portBalanceVehicles.length}
+              selectedMake={selectedMake}
+              selectedBodyType={selectedBodyType}
+              selectedSteering={selectedSteering}
+              yearFrom={yearFrom}
+              maxFob={maxFob}
+              maxMileage={maxMileage}
+              searchQuery={searchQuery}
+              onChangeMake={setSelectedMake}
+              onChangeBodyType={setSelectedBodyType}
+              onChangeSteering={setSelectedSteering}
+              onChangeYearFrom={setYearFrom}
+              onChangeMaxFob={setMaxFob}
+              onChangeMaxMileage={setMaxMileage}
+              onChangeSearchQuery={setSearchQuery}
+              onOpenPortBalance={() => navigate({ name: 'port-deals' })}
+              onResetFilters={handleResetFilters}
               onRequestAuction={() => navigate({ name: 'auction' })}
             />
 
@@ -1634,18 +1659,12 @@ export default function App() {
                     selectedMake={selectedMake}
                     selectedBodyType={selectedBodyType}
                     selectedFuel={selectedFuel}
-                    selectedSteering={selectedSteering}
-                    yearFrom={yearFrom}
-                    maxFob={maxFob}
                     selectedYard={selectedYard}
                     portBalanceCount={portBalanceVehicles.length}
                     searchQuery={searchQuery}
                     onChangeMake={setSelectedMake}
                     onChangeBodyType={setSelectedBodyType}
                     onChangeFuel={setSelectedFuel}
-                    onChangeSteering={setSelectedSteering}
-                    onChangeYearFrom={setYearFrom}
-                    onChangeMaxFob={setMaxFob}
                     onChangeYard={setSelectedYard}
                     onOpenPortBalance={() => navigate({ name: 'port-deals' })}
                     onChangeSearchQuery={setSearchQuery}
@@ -2092,6 +2111,9 @@ export default function App() {
                 onNavigate={navigate}
                 onSubmitQuery={handleAddPortalQuery}
               />
+            )}
+            {route.slug === 'bank-information' && (
+              <BankInformationPage onNavigate={navigate} />
             )}
             {route.slug === 'sitemap' && <SitemapPage onNavigate={navigate} />}
             {[

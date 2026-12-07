@@ -32,12 +32,6 @@ const GLOBAL_OFFICES: Record<string, GlobalOfficeInfo> = {
     phone: '+255-754-000-820',
     email: 'dar@pjsventure.jp',
   },
-  pakistan: {
-    country: 'Pakistan (Karachi Port Desk)',
-    city: 'Mai Kolachi Road, Karachi',
-    phone: '+92-21-3560-0000',
-    email: 'karachi@pjsventure.jp',
-  },
   uae: {
     country: 'UAE (Jebel Ali Desk)',
     city: 'Jebel Ali Free Zone, Dubai',
@@ -108,6 +102,15 @@ export function Footer({ onNavigate }: FooterProps) {
                   className="hover:text-slate-950 hover:underline transition-colors cursor-pointer text-left"
                 >
                   Customer Reviews
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ name: 'page', slug: 'bank-information' })}
+                  className="hover:text-slate-950 hover:underline transition-colors cursor-pointer text-left"
+                >
+                  Bank Information
                 </button>
               </li>
               <li>

@@ -30,7 +30,7 @@ const REGIONAL_FALLBACK_PORT_ID: Record<string, string> = {
   CF: 'douala',
 
   // South Asia
-  AF: 'karachi',
+  AF: 'jebel-ali',
   NP: 'chattogram',
   BT: 'chattogram',
   IN: 'colombo',
@@ -64,8 +64,7 @@ const REGIONAL_FALLBACK_PORT_ID: Record<string, string> = {
 };
 
 const TIMEZONE_TO_PORT_ID: Record<string, string> = {
-  'Asia/Karachi': 'karachi',
-  'Asia/Kabul': 'karachi',
+  'Asia/Kabul': 'jebel-ali',
   'Asia/Colombo': 'colombo',
   'Asia/Dhaka': 'chattogram',
   'Asia/Kathmandu': 'chattogram',

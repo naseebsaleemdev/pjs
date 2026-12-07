@@ -33,11 +33,11 @@ On Pjs Venture, buyers can enter any chassis or VIN directly on our VIN & Chassi
     slug: 'port-balance-cars-how-destination-settlement-works',
     title: 'Port Balance Cars Explained: Reserve with Deposit & Settle at Destination Port',
     excerpt:
-      'Discover how our Port Balance shipping program lets dealers and private buyers book incoming vessels at Mombasa, Dar es Salaam, Karachi, and Jebel Ali.',
+      'Discover how our Port Balance shipping program lets dealers and private buyers book incoming vessels at Mombasa, Dar es Salaam, Colombo, and Jebel Ali.',
     category: 'Port Balance',
     author: 'Haruka Sato · Export Operations Desk',
     coverImage: '/src/assets/images/car_hiace_commuter_1795543168720.jpg',
-    tags: ['Port Balance', 'Mombasa', 'Dar es Salaam', 'Karachi', 'Shipping'],
+    tags: ['Port Balance', 'Mombasa', 'Dar es Salaam', 'Colombo', 'Shipping'],
     status: 'Published',
     publishedAt: '2026-11-18',
     readMinutes: 4,

@@ -86,7 +86,7 @@ const BUYING_STEPS: BuyingStep[] = [
       {
         heading: 'Complete Itemized Cost Breakdown',
         detail:
-          'Your Proforma Invoice specifies full vehicle chassis/stock identifiers, FOB value, ocean freight, mandatory inspection fee (JEVIC / QISJ / JAAI), and verified Yokohama bank details.',
+          'Your Proforma Invoice specifies full vehicle chassis/stock identifiers, FOB value, ocean freight, mandatory inspection fee (JEVIC / QISJ / JAAI), and verified Bank of America wire details.',
       },
       {
         heading: 'Import Compliance Check',
@@ -107,7 +107,7 @@ const BUYING_STEPS: BuyingStep[] = [
       {
         heading: 'Telegraphic Transfer (Bank Wire / T/T)',
         detail:
-          'Send funds directly to PJS Ventures Co., Ltd. corporate accounts in Japan (MUFG Bank / SMBC). Always quote your Proforma Invoice Reference ID in the wire remarks.',
+          'Send funds directly to PJS Ventures corporate account at Bank of America (SWIFT: BOFAUS3N, Routing: 021000322). Always quote your Proforma Invoice Reference ID in the wire remarks.',
       },
       {
         heading: 'Irrevocable Letter of Credit (L/C)',
@@ -180,7 +180,7 @@ const PAYMENT_OPTIONS = [
     title: 'Telegraphic Transfer (T/T)',
     badge: 'Standard · Worldwide',
     detail:
-      'Direct bank-to-bank wire in USD or JPY to PJS Ventures Co., Ltd. corporate accounts in Japan (MUFG / SMBC). Fastest clearing in 1–3 banking days.',
+      'Direct bank-to-bank USD wire to PJS Ventures corporate account at Bank of America (SWIFT: BOFAUS3N, Routing: 021000322). Clears in 1–3 banking days.',
     icon: Building2,
   },
   {
@@ -222,7 +222,7 @@ const BUYING_FAQS = [
   },
   {
     q: 'Do you accept payments to personal accounts or third parties?',
-    a: 'No. PJS Ventures Co., Ltd. strictly accepts payments only to our verified corporate bank accounts in Yokohama, Japan. Always match the beneficiary name PJS VENTURES CO., LTD. and your Proforma Invoice Reference ID before transferring funds.',
+    a: 'No. PJS Ventures strictly accepts payments only to our verified Bank of America corporate account (Account: 483102761013, SWIFT: BOFAUS3N). Always match beneficiary PJS Ventures and your Proforma Invoice Reference ID before transferring funds.',
   },
 ];
 
@@ -515,7 +515,7 @@ export function HowToBuyPage({
                       <span>· Buyer Name, Company &amp; Delivery Address</span>
                       <span>· Stock Number &amp; Chassis Code</span>
                       <span>· Destination Port &amp; Vessel Type (Ro-Ro / Container)</span>
-                      <span>· Verified Yokohama Bank Account &amp; Reference ID</span>
+                      <span>· Verified Bank of America Account (PJS Ventures) &amp; Reference ID</span>
                     </div>
                   </div>
                 )}
@@ -550,15 +550,77 @@ export function HowToBuyPage({
                       })}
                     </div>
 
-                    <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-lg flex items-start gap-3">
-                      <ShieldCheck
-                        className="w-4 h-4 text-amber-800 shrink-0 mt-0.5"
-                        aria-hidden="true"
-                      />
-                      <p className="text-xs text-amber-950 leading-relaxed">
-                        <strong>Buyer Payment Security Notice:</strong> PJS Ventures Co., Ltd. only accepts bank transfers to our official corporate accounts in Yokohama, Japan under beneficiary{' '}
-                        <span className="font-mono font-semibold">PJS VENTURES CO., LTD.</span> Never wire funds to personal accounts or unverified email requests.
-                      </p>
+                    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                      <div className="bg-[#0F172A] px-4 py-3 text-white flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                            Official Remittance Account
+                          </p>
+                          <h4 className="font-display text-sm font-bold text-white">
+                            Bank of America — PJS Ventures
+                          </h4>
+                        </div>
+                        {onNavigate && (
+                          <button
+                            type="button"
+                            onClick={() => onNavigate({ name: 'page', slug: 'bank-information' })}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-amber-300 hover:bg-amber-200 rounded-lg cursor-pointer transition-colors"
+                          >
+                            <span>Copy Wire Details</span>
+                            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+
+                      <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 p-4 text-xs bg-[#F8F9FA]">
+                        <div className="p-2.5 bg-white border border-slate-200 rounded-lg">
+                          <dt className="text-[11px] text-slate-500">Bank Name</dt>
+                          <dd className="mt-0.5 font-semibold text-slate-950">Bank of America</dd>
+                        </div>
+                        <div className="p-2.5 bg-white border border-slate-200 rounded-lg">
+                          <dt className="text-[11px] text-slate-500">Business Account</dt>
+                          <dd className="mt-0.5 font-semibold text-slate-950">PJS Ventures</dd>
+                        </div>
+                        <div className="p-2.5 bg-white border border-slate-200 rounded-lg">
+                          <dt className="text-[11px] text-slate-500">Bank Account</dt>
+                          <dd className="mt-0.5 font-mono font-bold text-slate-950 tabular-nums">483102761013</dd>
+                        </div>
+                        <div className="p-2.5 bg-white border border-slate-200 rounded-lg">
+                          <dt className="text-[11px] text-slate-500">Electronic Transfers Routing</dt>
+                          <dd className="mt-0.5 font-mono font-bold text-slate-950 tabular-nums">021000322</dd>
+                        </div>
+                        <div className="p-2.5 bg-white border border-slate-200 rounded-lg">
+                          <dt className="text-[11px] text-slate-500">SWIFT Code</dt>
+                          <dd className="mt-0.5 font-mono font-bold text-slate-950">BOFAUS3N</dd>
+                        </div>
+                        <div className="p-2.5 bg-white border border-slate-200 rounded-lg">
+                          <dt className="text-[11px] text-slate-500">Bank Address</dt>
+                          <dd className="mt-0.5 font-semibold text-slate-950">11 Forest Ave, Glen Cove, NY 11542</dd>
+                        </div>
+                      </dl>
+                    </div>
+
+                    <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <ShieldCheck
+                          className="w-4 h-4 text-amber-800 shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        />
+                        <p className="text-xs text-amber-950 leading-relaxed">
+                          <strong>Buyer Payment Security Notice:</strong> PJS Ventures only accepts bank transfers to our official Bank of America corporate account under beneficiary{' '}
+                          <span className="font-mono font-semibold">PJS Ventures</span> (SWIFT: <span className="font-mono font-semibold">BOFAUS3N</span>). Never wire funds to personal accounts.
+                        </p>
+                      </div>
+                      {onNavigate && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigate({ name: 'page', slug: 'bank-information' })}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0F172A] hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                        >
+                          <span>Bank Information</span>
+                          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}

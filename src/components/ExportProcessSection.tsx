@@ -155,7 +155,7 @@ export function ExportProcessSection({
               type="text"
               value={portQuery}
               onChange={(e) => setPortQuery(e.target.value)}
-              placeholder="Search port or country (e.g. Lagos, Dubai, Karachi)..."
+              placeholder="Search port or country (e.g. Lagos, Dubai, Mombasa)..."
               className="w-full pl-9 pr-3 py-2 text-xs bg-[#F8F9FA] border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#B91C1C]"
             />
           </div>
@@ -299,7 +299,7 @@ export function ExportProcessSection({
               Official Payment &amp; Anti-Fraud Buyer Notice
             </h3>
             <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
-              Pjs Venture Co., Ltd. only accepts Telegraphic Transfer (TT) payments to our verified corporate bank accounts in Yokohama, Japan under the exact beneficiary name <strong className="text-slate-900">PJS VENTURE CO., LTD.</strong> Never remit funds to personal accounts or unverified third-party emails without confirming your Proforma Invoice reference directly with our Yokohama dispatch desk.
+              PJS Ventures only accepts Telegraphic Transfer (T/T) and electronic wire payments to our verified <strong className="text-slate-900">Bank of America</strong> corporate account under beneficiary <strong className="text-slate-900">PJS Ventures</strong> (Account: <span className="font-mono font-semibold">483102761013</span> · Routing: <span className="font-mono font-semibold">021000322</span> · SWIFT: <span className="font-mono font-semibold">BOFAUS3N</span>). Never remit funds to personal accounts.
             </p>
           </div>
           <div className="shrink-0 font-mono text-xs text-slate-700 bg-white border border-slate-200 rounded-lg px-4 py-3">

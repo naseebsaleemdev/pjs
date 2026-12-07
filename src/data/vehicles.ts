@@ -470,7 +470,7 @@ export const VEHICLES: Vehicle[] = [
     exteriorGrade: 'B',
     yardPort: 'Osaka',
     stockLocation: 'Port Balance (At Port)',
-    portBalancePort: 'Port Qasim (Karachi)',
+    portBalancePort: 'Jebel Ali (Dubai)',
     portArrivalDate: '2026-11-28',
     vesselName: 'MV Höegh Trigger',
     trackingStage: 'Customs Clearing',
@@ -496,7 +496,7 @@ export const VEHICLES: Vehicle[] = [
       'Auto High Beam',
     ],
     inspectorNote:
-      'Economical 1.3L compact hatchback landed at Port Qasim Karachi for immediate Port Balance release. Original JEVIC & Export Certificate ready.',
+      'Economical 1.3L compact hatchback landed at Jebel Ali Terminal for immediate Port Balance release. Original JEVIC & Export Certificate ready.',
     availability: 'Port Balance',
   },
   {
