@@ -23,7 +23,9 @@ import {
   pgGetInventorySnapshot,
   pgGetMediaSettings,
   pgGetQueries,
+  pgGetAllVehicleViews,
   pgGetVehiclePhotos,
+  pgIncrementVehicleView,
   pgListAdmins,
   pgListStaffInvites,
   pgSaveMediaSettings,
@@ -639,6 +641,41 @@ export async function handleAdminRequest(
         sendJson(res, 200, { ok: true });
         return;
       }
+    }
+
+    // Private Per-Vehicle Visitor View Analytics (Public +1 write only; read strictly Primary Owner only)
+    if (routePath === '/vehicle-views' && method === 'GET') {
+      const actor = await resolveAuthorizedActor(req);
+      if (!actor?.isAdmin) {
+        sendJson(res, 401, { error: 'Authorized staff sign-in required.' });
+        return;
+      }
+      if (!actor.isPrimaryOwner) {
+        sendJson(res, 403, { error: 'Only Primary Store Owner can access vehicle view analytics.' });
+        return;
+      }
+      if (!isPostgresConfigured()) {
+        sendJson(res, 200, { views: {} });
+        return;
+      }
+      const views = await pgGetAllVehicleViews();
+      sendJson(res, 200, { views });
+      return;
+    }
+
+    if (routePath.startsWith('/vehicle-views/') && method === 'POST') {
+      const targetVehicleId = decodeURIComponent(
+        routePath.slice('/vehicle-views/'.length)
+      ).trim();
+      if (!targetVehicleId || !/^[a-zA-Z0-9_-]{1,128}$/.test(targetVehicleId)) {
+        sendJson(res, 400, { error: 'Invalid vehicle ID.' });
+        return;
+      }
+      if (isPostgresConfigured()) {
+        await pgIncrementVehicleView(targetVehicleId);
+      }
+      sendJson(res, 200, { ok: true });
+      return;
     }
 
     // Blog Posts

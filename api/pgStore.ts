@@ -133,6 +133,13 @@ export async function ensurePgSchema(): Promise<void> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
       `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS pg_vehicle_views (
+          vehicle_id TEXT PRIMARY KEY,
+          view_count BIGINT NOT NULL DEFAULT 0,
+          last_viewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
     })().catch((err) => {
       globalThis._pjsNeonSchemaReady = undefined;
       throw err;
@@ -444,6 +451,7 @@ export async function pgDeleteVehicle(vehicleId: string): Promise<void> {
   const pool = getPgPool();
   const safeId = sanitizePgId(vehicleId);
   await pool.query(`DELETE FROM pg_vehicles WHERE id = $1`, [safeId]);
+  await pool.query(`DELETE FROM pg_vehicle_views WHERE vehicle_id = $1`, [safeId]);
   await pgMarkInventoryInitialized();
 }
 
@@ -453,6 +461,7 @@ export async function pgBulkDeleteVehicles(vehicleIds: string[]): Promise<void> 
   const cleanIds = vehicleIds.map((id) => sanitizePgId(id)).filter(Boolean);
   if (cleanIds.length > 0) {
     await pool.query(`DELETE FROM pg_vehicles WHERE id = ANY($1::text[])`, [cleanIds]);
+    await pool.query(`DELETE FROM pg_vehicle_views WHERE vehicle_id = ANY($1::text[])`, [cleanIds]);
   }
   await pgMarkInventoryInitialized();
 }
@@ -461,7 +470,46 @@ export async function pgClearAllVehicles(): Promise<void> {
   await ensurePgSchema();
   const pool = getPgPool();
   await pool.query(`DELETE FROM pg_vehicles`);
+  await pool.query(`DELETE FROM pg_vehicle_views`);
   await pgMarkInventoryInitialized();
+}
+
+export async function pgIncrementVehicleView(vehicleId: string): Promise<void> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const safeId = sanitizePgId(vehicleId);
+  await pool.query(
+    `INSERT INTO pg_vehicle_views (vehicle_id, view_count, last_viewed_at)
+     SELECT $1, 1, NOW()
+     WHERE EXISTS (SELECT 1 FROM pg_vehicles WHERE id = $1)
+     ON CONFLICT (vehicle_id) DO UPDATE SET
+       view_count = pg_vehicle_views.view_count + 1,
+       last_viewed_at = NOW()`,
+    [safeId]
+  );
+}
+
+export async function pgGetAllVehicleViews(): Promise<
+  Record<string, { viewCount: number; lastViewedAt: string }>
+> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const res = await pool.query(
+    `SELECT vehicle_id, view_count, last_viewed_at FROM pg_vehicle_views`
+  );
+  const map: Record<string, { viewCount: number; lastViewedAt: string }> = {};
+  for (const row of res.rows) {
+    const id = String(row.vehicle_id || '').trim();
+    if (!id) continue;
+    const countNum = Number(row.view_count);
+    map[id] = {
+      viewCount: Number.isFinite(countNum) && countNum > 0 ? Math.floor(countNum) : 0,
+      lastViewedAt: row.last_viewed_at
+        ? new Date(row.last_viewed_at).toISOString()
+        : '',
+    };
+  }
+  return map;
 }
 
 export async function pgGetBlogPosts(includeDrafts: boolean): Promise<Record<string, unknown>[]> {

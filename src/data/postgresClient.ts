@@ -632,3 +632,32 @@ export async function pgClientDeleteInvite(inviteId: string): Promise<void> {
   });
   await parseJsonResponse<{ ok: boolean }>(res);
 }
+
+export interface VehicleViewStatsRecord {
+  viewCount: number;
+  lastViewedAt?: string;
+}
+
+export async function pgClientTrackVehicleView(vehicleId: string): Promise<void> {
+  const safeId = String(vehicleId || '').trim();
+  if (!safeId || !/^[a-zA-Z0-9_-]{1,128}$/.test(safeId)) return;
+  await fetch(`/api/vehicle-views/${encodeURIComponent(safeId)}`, {
+    method: 'POST',
+    keepalive: true,
+  });
+}
+
+export async function pgClientFetchVehicleViews(): Promise<
+  Record<string, VehicleViewStatsRecord>
+> {
+  assertPrimaryOwner();
+  const res = await fetch('/api/vehicle-views', {
+    cache: 'no-store',
+    headers: await getBearerHeaders(),
+  });
+  const data = await parseJsonResponse<{
+    views?: Record<string, VehicleViewStatsRecord>;
+  }>(res);
+  return data.views && typeof data.views === 'object' ? data.views : {};
+}
+

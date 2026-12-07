@@ -45,11 +45,13 @@ import {
   removeStaffInvite,
   saveMediaSettingsToFirestore,
   subscribeMediaSettings,
+  subscribePrimaryOwnerVehicleViews,
   updateCloudAdmin,
   updateStaffInvite,
   type CloudAdminRecord,
   type CloudMediaSettings,
   type StaffInviteRecord,
+  type VehicleViewStatsRecord,
 } from '../data/firebaseStore';
 import {
   pgClientAddInvite,
@@ -58,6 +60,7 @@ import {
   pgClientDeleteInvite,
   pgClientDeleteMediaSettings,
   pgClientFetchMediaSettings,
+  pgClientFetchVehicleViews,
   pgClientListAdmins,
   pgClientListInvites,
   pgClientSaveMediaSettings,
@@ -252,6 +255,10 @@ export function AdminPortalPage({
   const [invLocationFilter, setInvLocationFilter] = useState<
     'all' | 'japan-yard' | 'port-balance'
   >('all');
+  const [invSortByViews, setInvSortByViews] = useState<'default' | 'views-desc'>('default');
+  const [vehicleViewsMap, setVehicleViewsMap] = useState<
+    Record<string, VehicleViewStatsRecord>
+  >({});
 
   // WordPress-Style Blog CMS State
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
@@ -647,6 +654,39 @@ export function AdminPortalPage({
     };
   }, [isFirebaseAdmin, canManageUsers, isPostgresMode]);
 
+  // WooCommerce-style Per-Vehicle Visitor View Analytics (STRICTLY Primary Owner: prosigtechnologies@gmail.com)
+  useEffect(() => {
+    if (!isFirebaseAdmin || !canManageUsers) {
+      setVehicleViewsMap({});
+      setInvSortByViews('default');
+      return;
+    }
+    if (isPostgresMode) {
+      let cancelled = false;
+      const loadPgViews = () => {
+        pgClientFetchVehicleViews()
+          .then((views) => {
+            if (!cancelled) {
+              setVehicleViewsMap(views);
+            }
+          })
+          .catch(() => {});
+      };
+      loadPgViews();
+      const timer = window.setInterval(loadPgViews, 20000);
+      return () => {
+        cancelled = true;
+        window.clearInterval(timer);
+      };
+    }
+    return subscribePrimaryOwnerVehicleViews(
+      (views) => {
+        setVehicleViewsMap(views);
+      },
+      () => {}
+    );
+  }, [isFirebaseAdmin, canManageUsers, isPostgresMode]);
+
   const handleEmployeePasswordLogin = async (e: FormEvent) => {
     e.preventDefault();
     if (!staffLoginId.trim() || !staffLoginPassword) return;
@@ -960,6 +1000,34 @@ export function AdminPortalPage({
       .toLowerCase()
       .includes(s);
   });
+
+  const getVehicleViewCount = (vehicleId: string): number => {
+    if (!canManageUsers) return 0;
+    return vehicleViewsMap[vehicleId]?.viewCount || 0;
+  };
+
+  const displayedInventory =
+    canManageUsers && invSortByViews === 'views-desc'
+      ? [...filteredInventory].sort(
+          (a, b) => getVehicleViewCount(b.id) - getVehicleViewCount(a.id)
+        )
+      : filteredInventory;
+
+  let totalStockViews = 0;
+  let viewedVehiclesCount = 0;
+  let mostViewedVehicle: Vehicle | null = null;
+  let mostViewedCount = 0;
+  if (canManageUsers) {
+    for (const item of vehicles) {
+      const count = vehicleViewsMap[item.id]?.viewCount || 0;
+      totalStockViews += count;
+      if (count > 0) viewedVehiclesCount += 1;
+      if (count > mostViewedCount) {
+        mostViewedCount = count;
+        mostViewedVehicle = item;
+      }
+    }
+  }
 
   const handleSaveCloudinarySettings = async (e: FormEvent) => {
     e.preventDefault();
@@ -4104,8 +4172,36 @@ export function AdminPortalPage({
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {canManageUsers && (
+                    <div className="flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-lg text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setInvSortByViews('default')}
+                        className={`px-2.5 py-1 font-semibold rounded-md cursor-pointer ${
+                          invSortByViews === 'default'
+                            ? 'bg-white text-slate-950 shadow-xs'
+                            : 'text-slate-600'
+                        }`}
+                      >
+                        Latest
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInvSortByViews('views-desc')}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 font-semibold rounded-md cursor-pointer ${
+                          invSortByViews === 'views-desc'
+                            ? 'bg-white text-slate-950 shadow-xs'
+                            : 'text-slate-600'
+                        }`}
+                      >
+                        <Eye className="w-3.5 h-3.5 text-[#B91C1C]" aria-hidden="true" />
+                        <span>Most Viewed</span>
+                      </button>
+                    </div>
+                  )}
+
                   <span className="font-mono text-xs text-slate-500 tabular-nums mr-1">
-                    {filteredInventory.length} units
+                    {displayedInventory.length} units
                   </span>
 
                   {selectedVehicleIds.length > 0 && (
@@ -4169,7 +4265,49 @@ export function AdminPortalPage({
                 </div>
               </div>
 
-              {filteredInventory.length === 0 ? (
+              {canManageUsers && vehicles.length > 0 && (
+                <div className="px-4 py-3 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4 text-xs">
+                  <div className="flex flex-wrap items-center gap-5">
+                    <div className="flex items-center gap-2">
+                      <Eye className="w-4 h-4 text-[#B91C1C]" aria-hidden="true" />
+                      <span className="font-semibold text-slate-900">
+                        Owner Visitor Views:
+                      </span>
+                      <span className="font-mono font-bold text-slate-950 tabular-nums">
+                        {totalStockViews.toLocaleString()} total
+                      </span>
+                      <span className="text-slate-400">·</span>
+                      <span className="font-mono text-slate-600 tabular-nums">
+                        {viewedVehiclesCount}/{vehicles.length} cars viewed
+                      </span>
+                    </div>
+
+                    {mostViewedVehicle && mostViewedCount > 0 && (
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-slate-500">Top Car:</span>
+                        <button
+                          type="button"
+                          onClick={() => onViewVehiclePage(mostViewedVehicle)}
+                          className="font-semibold text-slate-900 hover:text-[#B91C1C] underline underline-offset-2 cursor-pointer"
+                        >
+                          {mostViewedVehicle.year} {mostViewedVehicle.make}{' '}
+                          {mostViewedVehicle.model} ({mostViewedVehicle.stockNo})
+                        </button>
+                        <span className="font-mono font-bold text-[#B91C1C] tabular-nums">
+                          · {mostViewedCount.toLocaleString()} views
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                    <Lock className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                    <span>Private to {PRIMARY_ADMIN_EMAIL}</span>
+                  </span>
+                </div>
+              )}
+
+              {displayedInventory.length === 0 ? (
                 <div className="p-12 text-center space-y-3">
                   <p className="font-display text-base font-bold text-slate-900">
                     {vehicles.length === 0
@@ -4202,14 +4340,14 @@ export function AdminPortalPage({
                             type="checkbox"
                             aria-label="Select all visible vehicles"
                             checked={
-                              filteredInventory.length > 0 &&
-                              filteredInventory.every((v) =>
+                              displayedInventory.length > 0 &&
+                              displayedInventory.every((v) =>
                                 selectedVehicleIds.includes(v.id)
                               )
                             }
                             onChange={(e) => {
                               if (e.target.checked) {
-                                setSelectedVehicleIds(filteredInventory.map((v) => v.id));
+                                setSelectedVehicleIds(displayedInventory.map((v) => v.id));
                               } else {
                                 setSelectedVehicleIds([]);
                               }
@@ -4223,11 +4361,16 @@ export function AdminPortalPage({
                         <th className="py-3 px-3 font-semibold whitespace-nowrap">Yard / Grade</th>
                         <th className="py-3 px-3 font-semibold text-right whitespace-nowrap">FOB (USD)</th>
                         <th className="py-3 px-3 font-semibold">Status</th>
+                        {canManageUsers && (
+                          <th className="py-3 px-3 font-semibold text-right whitespace-nowrap">
+                            Views
+                          </th>
+                        )}
                         <th className="py-3 pl-3 pr-4 font-semibold text-right whitespace-nowrap">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
-                      {filteredInventory.map((v) => {
+                      {displayedInventory.map((v) => {
                         const thumbSrc = v.imageUrl || v.galleryImages?.[0] || '';
                         const showThumb = Boolean(thumbSrc) && !brokenThumbIds[v.id];
                         return (
@@ -4343,6 +4486,17 @@ export function AdminPortalPage({
                               {v.availability}
                             </button>
                           </td>
+                          {canManageUsers && (
+                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                              <span
+                                title={`Total visitor page views for ${v.stockNo}`}
+                                className="inline-flex items-center justify-end gap-1 font-mono font-semibold text-slate-900 tabular-nums"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                                <span>{getVehicleViewCount(v.id).toLocaleString()}</span>
+                              </span>
+                            </td>
+                          )}
                           <td className="py-2.5 pl-3 pr-4 text-right whitespace-nowrap space-x-1.5">
                             <button
                               type="button"

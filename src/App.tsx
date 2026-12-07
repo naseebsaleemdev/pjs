@@ -88,6 +88,7 @@ import {
   subscribeChassisReports,
   subscribeCloudInventory,
   syncLocalInventoryToCloud,
+  trackVehicleViewInFirestore,
   updateQueryInFirestore,
   updateVehicleMetadataInFirestore,
 } from './data/firebaseStore';
@@ -111,6 +112,7 @@ import {
   pgClientSaveChassisReport,
   pgClientSaveMediaSettings,
   pgClientSaveVehicle,
+  pgClientTrackVehicleView,
   pgClientUpdateQueryStatus,
   setPostgresActive,
 } from './data/postgresClient';
@@ -1506,6 +1508,26 @@ export default function App() {
     route.name === 'car'
       ? vehicles.find((v) => v.id === route.vehicleId) ?? null
       : null;
+
+  const lastTrackedViewRef = useRef<{ id: string; at: number } | null>(null);
+  useEffect(() => {
+    if (route.name !== 'car' || !dbStatusChecked || !activeSingleVehicle?.id) return;
+    const targetId = activeSingleVehicle.id;
+    const now = Date.now();
+    if (
+      lastTrackedViewRef.current &&
+      lastTrackedViewRef.current.id === targetId &&
+      now - lastTrackedViewRef.current.at < 2000
+    ) {
+      return;
+    }
+    lastTrackedViewRef.current = { id: targetId, at: now };
+    if (isPostgresMode) {
+      void pgClientTrackVehicleView(targetId).catch(() => {});
+    } else {
+      void trackVehicleViewInFirestore(targetId).catch(() => {});
+    }
+  }, [route.name, activeSingleVehicle?.id, dbStatusChecked, isPostgresMode]);
 
   return (
     <div id="top" className="min-h-screen flex flex-col bg-[#F1F5F9] text-slate-900">

@@ -328,6 +328,17 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidVehicleViewStats(data, vehicleId) {
+      return data.keys().hasAll(['vehicleId', 'viewCount', 'updatedAt']) &&
+        data.keys().hasOnly(['vehicleId', 'viewCount', 'updatedAt']) &&
+        isValidId(vehicleId) &&
+        data.vehicleId == vehicleId &&
+        data.viewCount is number &&
+        data.viewCount >= 1 &&
+        data.viewCount <= 1000000000 &&
+        data.updatedAt == request.time;
+    }
+
     // Storefront Vehicles (Public read, Admin write)
     match /vehicles/{vehicleId} {
       allow get: if isValidId(vehicleId);
@@ -469,6 +480,23 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'role', 'portDesk']);
       allow delete: if isPrimaryOwner() && isValidId(inviteId) &&
         (!(request.auth.token.email is string) || existing().email != request.auth.token.email.lower());
+    }
+
+    // Private Per-Vehicle Visitor View Analytics (Public atomic +1 write only; read/list/delete strictly Primary Owner only)
+    match /vehicle_views/{vehicleId} {
+      allow get: if isPrimaryOwner() && isValidId(vehicleId);
+      allow list: if isPrimaryOwner();
+      allow create: if isValidId(vehicleId) &&
+        isValidVehicleViewStats(incoming(), vehicleId) &&
+        incoming().viewCount == 1 &&
+        exists(/databases/$(database)/documents/vehicles/$(vehicleId));
+      allow update: if isValidId(vehicleId) &&
+        isValidVehicleViewStats(incoming(), vehicleId) &&
+        incoming().vehicleId == existing().vehicleId &&
+        existing().viewCount is number &&
+        incoming().viewCount == existing().viewCount + 1 &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['viewCount', 'updatedAt']);
+      allow delete: if isPrimaryOwner() && isValidId(vehicleId);
     }
   }
 }

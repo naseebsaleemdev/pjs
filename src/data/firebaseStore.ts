@@ -10,6 +10,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   onSnapshot,
   query,
   serverTimestamp,
@@ -1532,3 +1533,77 @@ export async function fetchLegacyFirestoreInventoryOnce(): Promise<{
     return { initialized: false, vehicles: [] };
   }
 }
+
+export interface VehicleViewStatsRecord {
+  viewCount: number;
+  lastViewedAt?: string;
+}
+
+export async function trackVehicleViewInFirestore(vehicleId: string): Promise<void> {
+  const safeId = sanitizeVehicleId(vehicleId);
+  if (!safeId || safeId.length > 128) return;
+  const viewDocRef = doc(db, 'vehicle_views', safeId);
+  try {
+    await updateDoc(viewDocRef, {
+      viewCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+    if (
+      code === 'not-found' ||
+      code === 'permission-denied' ||
+      code.endsWith('/not-found') ||
+      code.endsWith('/permission-denied')
+    ) {
+      try {
+        await setDoc(viewDocRef, {
+          vehicleId: safeId,
+          viewCount: 1,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Ignore rule/offline errors gracefully on public page views
+      }
+    }
+  }
+}
+
+export function subscribePrimaryOwnerVehicleViews(
+  onUpdate: (viewsMap: Record<string, VehicleViewStatsRecord>) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  if (!isPrimaryOwnerUser(auth.currentUser)) {
+    onUpdate({});
+    return () => {};
+  }
+
+  return onSnapshot(
+    collection(db, 'vehicle_views'),
+    (snap) => {
+      const nextMap: Record<string, VehicleViewStatsRecord> = {};
+      snap.forEach((docSnap) => {
+        const data = docSnap.data() as Record<string, unknown>;
+        const rawCount = Number(data.viewCount);
+        const tsVal = data.updatedAt as { toDate?: () => Date } | undefined;
+        const lastViewedAt =
+          tsVal && typeof tsVal.toDate === 'function'
+            ? tsVal.toDate().toISOString()
+            : '';
+        nextMap[docSnap.id] = {
+          viewCount:
+            Number.isFinite(rawCount) && rawCount > 0 ? Math.floor(rawCount) : 0,
+          ...(lastViewedAt ? { lastViewedAt } : {}),
+        };
+      });
+      onUpdate(nextMap);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+

@@ -281,6 +281,17 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "email", "fullName", "role", "createdAt"]
+    },
+    "VehicleViewStats": {
+      "title": "VehicleViewStats",
+      "description": "Private per-vehicle visitor view analytics readable only by the primary store owner (prosigtechnologies@gmail.com).",
+      "type": "object",
+      "properties": {
+        "vehicleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "viewCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vehicleId", "viewCount", "updatedAt"]
     }
   },
   "firestore": {
@@ -319,6 +330,10 @@
     "/staff_invites/{inviteId}": {
       "schema": { "$ref": "#/entities/StaffInvite" },
       "description": "Authorized employee Gmail registry managed by Super Admins for instant Google Sign-In access without sharing owner email."
+    },
+    "/vehicle_views/{vehicleId}": {
+      "schema": { "$ref": "#/entities/VehicleViewStats" },
+      "description": "Private visitor view counters per vehicle; public increment-by-one allowed, read and delete strictly restricted to primary owner."
     }
   }
 }
