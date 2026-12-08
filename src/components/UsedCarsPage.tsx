@@ -26,6 +26,7 @@ import {
 } from './PortalSidebar';
 import { VehicleCard } from './VehicleCard';
 import { VehicleRowCard } from './VehicleRowCard';
+import { useCurrency } from '../utils/currency';
 import { normalizePlainText } from '../utils/textNormalize';
 
 type SortOption = 'fob-asc' | 'fob-desc' | 'year-desc' | 'mileage-asc';
@@ -143,6 +144,7 @@ export function UsedCarsPage({
   onEditVehicle,
   onNavigate,
 }: UsedCarsPageProps) {
+  const { currency, formatPrice } = useCurrency();
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
   const [showMobileSidebar, setShowMobileSidebar] = useState(false);
 
@@ -324,7 +326,7 @@ export function UsedCarsPage({
 
           <div>
             <label htmlFor="uc-fob" className="block text-[11px] font-semibold text-slate-600 mb-1">
-              Max FOB (USD)
+              Max FOB ({currency})
             </label>
             <select
               id="uc-fob"
@@ -333,10 +335,10 @@ export function UsedCarsPage({
               className="w-full px-2.5 py-2 text-xs bg-[#F8F9FA] border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#B91C1C]"
             >
               <option value="All">No Limit</option>
-              <option value="10000">Under $10,000</option>
-              <option value="15000">Under $15,000</option>
-              <option value="20000">Under $20,000</option>
-              <option value="30000">Under $30,000</option>
+              <option value="10000">Under {formatPrice(10000)}</option>
+              <option value="15000">Under {formatPrice(15000)}</option>
+              <option value="20000">Under {formatPrice(20000)}</option>
+              <option value="30000">Under {formatPrice(30000)}</option>
             </select>
           </div>
 

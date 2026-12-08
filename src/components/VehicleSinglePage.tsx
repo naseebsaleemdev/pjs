@@ -22,7 +22,13 @@ import {
   resolveVehicleCarOptions,
 } from '../data/carOptions';
 import { fetchVehicleGallery } from '../data/firebaseStore';
-import { AuctionSheetModal, AuctionSheetThumbnail } from './AuctionSheetView';
+import {
+  AuctionSheetLanguage,
+  AuctionSheetModal,
+  AuctionSheetThumbnail,
+  getSavedAuctionSheetLanguage,
+  saveAuctionSheetLanguage,
+} from './AuctionSheetView';
 import { CarOptionDiagram } from './CarOptionDiagram';
 import { calculateVehicleCif, DESTINATION_PORTS } from '../data/ports';
 import {
@@ -30,6 +36,7 @@ import {
   ShippingMethod,
   Vehicle,
 } from '../types/vehicle';
+import { useCurrency } from '../utils/currency';
 import { getPortArrivalSummary } from '../utils/portSchedule';
 import {
   normalizeBodyType,
@@ -122,6 +129,10 @@ export function VehicleSinglePage({
   const [copiedLink, setCopiedLink] = useState(false);
   const [activeOptionInfo, setActiveOptionInfo] = useState<string | null>(null);
   const [isAuctionSheetOpen, setIsAuctionSheetOpen] = useState(false);
+  const [auctionSheetLang, setAuctionSheetLang] = useState<AuctionSheetLanguage>(
+    getSavedAuctionSheetLanguage
+  );
+  const { currency, formatPrice } = useCurrency();
   const carOptionsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -459,7 +470,7 @@ export function VehicleSinglePage({
               <div>
                 <span className="block text-[11px] text-slate-500">Original Shipped CIF</span>
                 <span className="font-mono text-lg font-medium text-slate-400 line-through tabular-nums">
-                  ${originalShippedCifUsd.toLocaleString()}
+                  {formatPrice(originalShippedCifUsd)}
                 </span>
               </div>
               <div>
@@ -467,7 +478,7 @@ export function VehicleSinglePage({
                   Remaining Balance ({vehicle.portBalancePort})
                 </span>
                 <span className="font-mono text-2xl font-bold text-[#B91C1C] tabular-nums">
-                  ${balanceDueUsd.toLocaleString()}
+                  {formatPrice(balanceDueUsd)}
                 </span>
               </div>
             </>
@@ -476,7 +487,7 @@ export function VehicleSinglePage({
               <div>
                 <span className="block text-[11px] text-slate-500">FOB Price</span>
                 <span className="font-mono text-2xl font-bold text-slate-950 tabular-nums">
-                  ${vehicle.fobUsd.toLocaleString()}
+                  {formatPrice(vehicle.fobUsd)}
                 </span>
               </div>
               <div>
@@ -484,7 +495,7 @@ export function VehicleSinglePage({
                   {isPortBalance ? `Port Balance (${vehicle.portBalancePort})` : `Total CIF (${selectedPort.portName})`}
                 </span>
                 <span className="font-mono text-2xl font-bold text-[#B91C1C] tabular-nums">
-                  ${balanceDueUsd.toLocaleString()}
+                  {formatPrice(balanceDueUsd)}
                 </span>
               </div>
             </>
@@ -592,13 +603,39 @@ export function VehicleSinglePage({
 
             {vehicle.auctionSheet?.enabled !== false && (
               <div className="px-4 py-3 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-slate-900">
-                    Auction sheet notes
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Click preview to open full Vehicle Information Sheet
-                  </p>
+                <div className="min-w-0 space-y-2">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">
+                      Auction sheet notes
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Click preview to open full Vehicle Information Sheet (English / 日本語)
+                    </p>
+                  </div>
+                  <div className="inline-flex items-center gap-1 p-0.5 bg-slate-100 border border-slate-200 rounded-md">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuctionSheetLang('en');
+                        saveAuctionSheetLanguage('en');
+                        setIsAuctionSheetOpen(true);
+                      }}
+                      className="px-2.5 py-1 text-[11px] font-semibold text-slate-800 bg-white hover:bg-slate-50 rounded shadow-2xs cursor-pointer"
+                    >
+                      View in English
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuctionSheetLang('ja');
+                        saveAuctionSheetLanguage('ja');
+                        setIsAuctionSheetOpen(true);
+                      }}
+                      className="px-2.5 py-1 text-[11px] font-semibold text-[#B91C1C] hover:bg-white rounded cursor-pointer"
+                    >
+                      日本語で見る
+                    </button>
+                  </div>
                 </div>
                 <AuctionSheetThumbnail
                   vehicle={vehicle}
@@ -849,14 +886,14 @@ export function VehicleSinglePage({
                   <div className="flex justify-between items-baseline text-sm">
                     <span className="text-slate-600">Original Shipped CIF</span>
                     <span className="font-mono text-slate-400 line-through tabular-nums">
-                      ${originalShippedCifUsd.toLocaleString()}
+                      {formatPrice(originalShippedCifUsd)}
                     </span>
                   </div>
                   {typeof vehicle.depositUsd === 'number' && vehicle.depositUsd > 0 && (
                     <div className="flex justify-between items-baseline text-sm">
                       <span className="text-emerald-800">Prior Buyer Deposit Paid</span>
                       <span className="font-mono font-medium text-emerald-800 tabular-nums">
-                        -${vehicle.depositUsd.toLocaleString()}
+                        {formatPrice(vehicle.depositUsd, { negate: true })}
                       </span>
                     </div>
                   )}
@@ -865,9 +902,14 @@ export function VehicleSinglePage({
                       Remaining Balance to Clear
                     </span>
                     <span className="font-mono text-2xl font-bold text-[#B91C1C] tabular-nums">
-                      ${balanceDueUsd.toLocaleString()}
+                      {formatPrice(balanceDueUsd, { showCode: true })}
                     </span>
                   </div>
+                  {currency !== 'USD' && (
+                    <p className="text-[11px] font-mono text-slate-500 text-right tabular-nums">
+                      Base export settlement: USD ${balanceDueUsd.toLocaleString()}
+                    </p>
+                  )}
                 </div>
 
                 {/* Live 4-Stage Port & Pickup Tracker */}
@@ -1082,28 +1124,33 @@ export function VehicleSinglePage({
                 <div className="space-y-1.5 pt-2 border-t border-slate-200 text-xs">
                   <div className="flex justify-between text-slate-600">
                     <span>FOB Price ({vehicle.yardPort})</span>
-                    <span className="font-mono tabular-nums">${cif.fobUsd.toLocaleString()}</span>
+                    <span className="font-mono tabular-nums">{formatPrice(cif.fobUsd)}</span>
                   </div>
                   <div className="flex justify-between text-slate-600">
                     <span>Ocean Freight ({shippingMethod})</span>
-                    <span className="font-mono tabular-nums">${cif.freightUsd.toLocaleString()}</span>
+                    <span className="font-mono tabular-nums">{formatPrice(cif.freightUsd)}</span>
                   </div>
                   <div className="flex justify-between text-slate-600">
                     <span>Pre-Export Inspection Fee</span>
-                    <span className="font-mono tabular-nums">${cif.inspectionFeeUsd.toLocaleString()}</span>
+                    <span className="font-mono tabular-nums">{formatPrice(cif.inspectionFeeUsd)}</span>
                   </div>
                   <div className="flex justify-between text-slate-600">
                     <span>Marine Insurance</span>
-                    <span className="font-mono tabular-nums">${cif.insuranceUsd.toLocaleString()}</span>
+                    <span className="font-mono tabular-nums">{formatPrice(cif.insuranceUsd)}</span>
                   </div>
                   <div className="flex justify-between items-baseline pt-2 mt-2 border-t border-slate-200">
                     <span className="font-display font-bold text-slate-950">
                       Total CIF ({selectedPort.portName})
                     </span>
                     <span className="font-mono text-xl font-bold text-[#B91C1C] tabular-nums">
-                      ${cif.totalCifUsd.toLocaleString()}
+                      {formatPrice(cif.totalCifUsd, { showCode: true })}
                     </span>
                   </div>
+                  {currency !== 'USD' && (
+                    <p className="text-[11px] font-mono text-slate-500 text-right tabular-nums">
+                      Base export quote: USD ${cif.totalCifUsd.toLocaleString()}
+                    </p>
+                  )}
                 </div>
 
                 <button
@@ -1163,10 +1210,10 @@ export function VehicleSinglePage({
                     </h3>
                     <div className="mt-2 flex items-baseline justify-between font-mono text-xs tabular-nums">
                       <span className="font-bold text-slate-950">
-                        FOB ${rel.fobUsd.toLocaleString()}
+                        FOB {formatPrice(rel.fobUsd)}
                       </span>
                       <span className="font-semibold text-[#B91C1C]">
-                        CIF ${relCif.totalCifUsd.toLocaleString()}
+                        CIF {formatPrice(relCif.totalCifUsd)}
                       </span>
                     </div>
                   </div>
@@ -1239,6 +1286,7 @@ export function VehicleSinglePage({
       {isAuctionSheetOpen && (
         <AuctionSheetModal
           vehicle={vehicle}
+          initialLanguage={auctionSheetLang}
           onClose={() => setIsAuctionSheetOpen(false)}
         />
       )}

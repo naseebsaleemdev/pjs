@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { DestinationPort, PortalQuery, Vehicle } from '../types/vehicle';
+import { useCurrency } from '../utils/currency';
 
 interface FloatingWhatsAppProps {
   vehicles: Vehicle[];
@@ -79,6 +80,7 @@ export function FloatingWhatsApp({
   hasBottomCompareBar,
   onSubmitWhatsAppQuery,
 }: FloatingWhatsAppProps) {
+  const { formatPrice } = useCurrency();
   const [isOpen, setIsOpen] = useState(false);
   const [shouldRender, setShouldRender] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
@@ -287,8 +289,8 @@ export function FloatingWhatsApp({
       : 'General Inventory & Port Balance Inquiry',
     chosenVehicle
       ? isChosenPortBalance
-        ? `Terms: Port Balance (${chosenVehicle.portBalancePort} · ${chosenVehicle.portShippingMethod || 'Ro-Ro Vessel'}) · Balance Due $${(chosenVehicle.portBalanceUsd || chosenVehicle.fobUsd).toLocaleString()}`
-        : `FOB Price: $${chosenVehicle.fobUsd.toLocaleString()} (${chosenVehicle.yardPort})`
+        ? `Terms: Port Balance (${chosenVehicle.portBalancePort} · ${chosenVehicle.portShippingMethod || 'Ro-Ro Vessel'}) · Balance Due ${formatPrice(chosenVehicle.portBalanceUsd || chosenVehicle.fobUsd, { showCode: true })}`
+        : `FOB Price: ${formatPrice(chosenVehicle.fobUsd, { showCode: true })} (${chosenVehicle.yardPort})`
       : '',
     vehicleDirectUrl ? `Listing: ${vehicleDirectUrl}` : '',
     `Destination Port: ${isChosenPortBalance ? chosenVehicle?.portBalancePort : `${selectedPort.portName}, ${selectedPort.country}`}`,
@@ -498,7 +500,7 @@ export function FloatingWhatsApp({
                       </p>
                       <p className="font-mono text-[11px] text-slate-600 tabular-nums truncate">
                         {chosenVehicle
-                          ? `${chosenVehicle.stockNo} · $${chosenVehicle.fobUsd.toLocaleString()} FOB`
+                          ? `${chosenVehicle.stockNo} · ${formatPrice(chosenVehicle.fobUsd)} FOB`
                           : `${selectedPort.portName}, ${selectedPort.country}`}
                       </p>
                       <p className="text-[11px] text-slate-500 leading-snug">

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { HERO_PORT_IMAGE } from '../data/vehicles';
 import { BodyType, DestinationPort, SteeringSide, Vehicle } from '../types/vehicle';
+import { useCurrency } from '../utils/currency';
 import { normalizeBodyType, normalizePlainText } from '../utils/textNormalize';
 import { matchesBodyTypeFilter, matchesMakeFilter } from './PortalSidebar';
 
@@ -70,13 +71,13 @@ const BODY_TYPE_OPTIONS: BodyType[] = [
   'Mini Bus',
 ];
 
-const PRICE_OPTIONS: { value: string; label: string }[] = [
-  { value: 'All', label: 'Any FOB Price' },
-  { value: '10000', label: 'Up to $10,000' },
-  { value: '15000', label: 'Up to $15,000' },
-  { value: '20000', label: 'Up to $20,000' },
-  { value: '30000', label: 'Up to $30,000' },
-  { value: '45000', label: 'Up to $45,000' },
+const PRICE_THRESHOLDS: { value: string; usdLimit?: number }[] = [
+  { value: 'All' },
+  { value: '10000', usdLimit: 10000 },
+  { value: '15000', usdLimit: 15000 },
+  { value: '20000', usdLimit: 20000 },
+  { value: '30000', usdLimit: 30000 },
+  { value: '45000', usdLimit: 45000 },
 ];
 
 const YEAR_OPTIONS: { value: string; label: string }[] = [
@@ -120,6 +121,18 @@ export function HeroSlider({
   onResetFilters,
   onRequestAuction,
 }: HeroSliderProps) {
+  const { formatPrice } = useCurrency();
+  const priceOptions = useMemo(
+    () =>
+      PRICE_THRESHOLDS.map((item) => ({
+        value: item.value,
+        label: item.usdLimit
+          ? `Up to ${formatPrice(item.usdLimit)}`
+          : 'Any FOB Price',
+      })),
+    [formatPrice]
+  );
+
   const lowestFobUsd = useMemo(() => {
     if (vehicles.length === 0) return 4500;
     return Math.min(...vehicles.map((v) => v.fobUsd));
@@ -153,15 +166,15 @@ export function HeroSlider({
       tagTone: 'crimson',
       headlineTop: 'JAPAN CLEARANCE DEALS',
       headlineHighlight: `UP TO ${maxDiscountPct}% OFF FOB`,
-      subLine: `Direct Yard Prices From $${lowestFobUsd.toLocaleString()} · Ready For Immediate Booking`,
+      subLine: `Direct Yard Prices From ${formatPrice(lowestFobUsd)} · Ready For Immediate Booking`,
       ctaLabel: 'Shop Hot Deals',
       ctaAction: 'stock',
       imageUrl: HERO_PORT_IMAGE,
       imageAlt: 'Yokohama vehicle export terminal and ocean carrier vessel',
       spotlightStatLabel: 'BEST VALUE UNIT',
       spotlightStatValue: featuredDealCar
-        ? `$${featuredDealCar.fobUsd.toLocaleString()} FOB`
-        : `$${lowestFobUsd.toLocaleString()} FOB`,
+        ? `${formatPrice(featuredDealCar.fobUsd)} FOB`
+        : `${formatPrice(lowestFobUsd)} FOB`,
       spotlightCar: featuredDealCar,
     },
     {
@@ -341,8 +354,8 @@ export function HeroSlider({
   const activePriceLabel =
     maxFob === 'All'
       ? null
-      : PRICE_OPTIONS.find((p) => p.value === maxFob)?.label ??
-        `Up to $${Number(maxFob).toLocaleString()}`;
+      : priceOptions.find((p) => p.value === maxFob)?.label ??
+        `Up to ${formatPrice(Number(maxFob))}`;
 
   const activeYearLabel = yearFrom === 'All' ? null : `${yearFrom} & Newer`;
 
@@ -647,7 +660,7 @@ export function HeroSlider({
 
                     {openSection === 'price' && (
                       <div className="px-3 py-2 bg-slate-50 border-t border-slate-200 grid grid-cols-2 gap-1.5">
-                        {PRICE_OPTIONS.map((opt) => {
+                        {priceOptions.map((opt) => {
                           const active = maxFob === opt.value;
                           return (
                             <button
@@ -841,7 +854,7 @@ export function HeroSlider({
                         FOB Price
                       </span>
                       <span className="font-mono text-sm font-extrabold text-white tabular-nums">
-                        ${currentSlide.spotlightCar.fobUsd.toLocaleString()}
+                        {formatPrice(currentSlide.spotlightCar.fobUsd)}
                       </span>
                     </div>
                   </div>

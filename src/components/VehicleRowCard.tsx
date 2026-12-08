@@ -21,6 +21,7 @@ import {
   ShippingMethod,
   Vehicle,
 } from '../types/vehicle';
+import { useCurrency } from '../utils/currency';
 import { getPortArrivalSummary } from '../utils/portSchedule';
 import { normalizeBodyType, normalizePlainText } from '../utils/textNormalize';
 import { useNormalizedVehicleImage } from '../utils/vehicleImageTools';
@@ -368,6 +369,7 @@ export function VehicleRowCard({
   const cleanAuctionGrade = normalizePlainText(vehicle.auctionGrade) || '4.5';
   const modelCodeShort = cleanChassis.split('-')[0] || cleanChassis;
 
+  const { formatPrice } = useCurrency();
   const totalPriceUsd =
     isPortBalance && vehicle.depositUsd && vehicle.portBalanceUsd
       ? vehicle.depositUsd + vehicle.portBalanceUsd
@@ -378,8 +380,8 @@ export function VehicleRowCard({
       'Hello Pjs Venture Sales Team,',
       `Inquiry for: ${vehicle.year} ${vehicle.make} ${vehicle.model} (${vehicle.stockNo})`,
       isPortBalance && vehicle.portBalancePort
-        ? `Terms: Port Balance (${arrivalInfo.scheduleHeadline}) · Total $${totalPriceUsd.toLocaleString()}`
-        : `FOB: $${vehicle.fobUsd.toLocaleString()} (${vehicle.yardPort}) · Est. CIF (${selectedPort.portName}): $${totalPriceUsd.toLocaleString()}`,
+        ? `Terms: Port Balance (${arrivalInfo.scheduleHeadline}) · Total ${formatPrice(totalPriceUsd, { showCode: true })}`
+        : `FOB: ${formatPrice(vehicle.fobUsd, { showCode: true })} (${vehicle.yardPort}) · Est. CIF (${selectedPort.portName}): ${formatPrice(totalPriceUsd, { showCode: true })}`,
       typeof window !== 'undefined'
         ? `Listing: ${window.location.origin}/car/${vehicle.id}`
         : '',
@@ -828,7 +830,7 @@ export function VehicleRowCard({
                   Port Balance-Release
                 </span>
                 <p className="text-[22px] font-extrabold text-[#E11D48] leading-tight tabular-nums tracking-tight">
-                  USD ${vehicle.portBalanceUsd.toLocaleString()}
+                  {formatPrice(vehicle.portBalanceUsd, { showCode: true })}
                 </p>
                 <span className="block text-[10.5px] font-semibold text-slate-500">
                   Balance Due to Clear ({vehicle.portBalancePort})
@@ -839,14 +841,14 @@ export function VehicleRowCard({
                 <div className="flex items-center justify-between text-slate-500">
                   <span>Original CIF Value</span>
                   <span className="font-mono line-through tabular-nums">
-                    ${((vehicle.depositUsd || 0) + vehicle.portBalanceUsd).toLocaleString()}
+                    {formatPrice((vehicle.depositUsd || 0) + vehicle.portBalanceUsd)}
                   </span>
                 </div>
                 {typeof vehicle.depositUsd === 'number' && vehicle.depositUsd > 0 && (
                   <div className="flex items-center justify-between text-emerald-800 font-medium">
                     <span>Prior Deposit Paid</span>
                     <span className="font-mono tabular-nums">
-                      -${vehicle.depositUsd.toLocaleString()}
+                      {formatPrice(vehicle.depositUsd, { negate: true })}
                     </span>
                   </div>
                 )}
@@ -874,7 +876,7 @@ export function VehicleRowCard({
                   Vehicle Price
                 </span>
                 <p className="text-[22px] font-extrabold text-[#E11D48] leading-tight tabular-nums tracking-tight">
-                  USD ${vehicle.fobUsd.toLocaleString()}
+                  {formatPrice(vehicle.fobUsd, { showCode: true })}
                 </p>
               </div>
 
@@ -886,7 +888,7 @@ export function VehicleRowCard({
                     : `Total Price (CIF ${selectedPort.portName})`}
                 </span>
                 <p className="text-[16px] font-extrabold text-slate-950 leading-snug tabular-nums">
-                  USD ${totalPriceUsd.toLocaleString()}
+                  {formatPrice(totalPriceUsd, { showCode: true })}
                 </p>
                 <p className="text-[10.5px] text-slate-400">
                   {shippingMethod} · {selectedPort.transitDays}

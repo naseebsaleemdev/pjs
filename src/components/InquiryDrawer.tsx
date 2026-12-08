@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { CheckCircle2, Copy, Trash2, X } from 'lucide-react';
 import { calculateVehicleCif, DESTINATION_PORTS } from '../data/ports';
 import { DestinationPort, InquirySubmission, PortalQuery, ShippingMethod, Vehicle } from '../types/vehicle';
+import { useCurrency } from '../utils/currency';
 
 interface InquiryDrawerProps {
   isOpen: boolean;
@@ -42,6 +43,7 @@ export function InquiryDrawer({
     (InquirySubmission & { fixedPortLabel?: string; isPortBalanceOrder?: boolean }) | null
   >(null);
   const [copied, setCopied] = useState(false);
+  const { currency, formatPrice } = useCurrency();
 
   if (!isOpen) return null;
 
@@ -177,7 +179,9 @@ export function InquiryDrawer({
       `Buyer: ${confirmed.buyerName} (${confirmed.companyName})`,
       `Destination: ${destText} (${confirmed.shippingMethod})`,
       `Vehicles: ${confirmed.vehicles.map((v) => `${v.year} ${v.make} ${v.model} [${v.stockNo}]`).join('; ')}`,
-      `${confirmed.isPortBalanceOrder ? 'Remaining Balance Due' : 'Total Est. CIF'}: $${confirmed.totalCifUsd.toLocaleString()} USD`,
+      `${confirmed.isPortBalanceOrder ? 'Remaining Balance Due' : 'Total Est. CIF'}: ${formatPrice(confirmed.totalCifUsd, { showCode: true })}${
+        currency !== 'USD' ? ` (USD $${confirmed.totalCifUsd.toLocaleString()})` : ''
+      }`,
     ].join('\n');
     navigator.clipboard?.writeText(lines);
     setCopied(true);
@@ -277,20 +281,27 @@ export function InquiryDrawer({
                         </span>
                         <span className="font-mono text-slate-700 tabular-nums">
                           {isPortBalanceUnit(v) && v.portBalanceUsd
-                            ? `Balance $${v.portBalanceUsd.toLocaleString()}`
-                            : `FOB $${v.fobUsd.toLocaleString()}`}
+                            ? `Balance ${formatPrice(v.portBalanceUsd)}`
+                            : `FOB ${formatPrice(v.fobUsd)}`}
                         </span>
                       </li>
                     ))}
                   </ul>
                 </div>
-                <div className="pt-3 border-t border-slate-200 flex justify-between items-baseline">
-                  <span className="font-semibold text-slate-950">
-                    {confirmed.isPortBalanceOrder ? 'Remaining Balance to Clear' : 'Total Estimated CIF'}
-                  </span>
-                  <span className="font-mono text-lg font-bold text-[#B91C1C] tabular-nums">
-                    ${confirmed.totalCifUsd.toLocaleString()}
-                  </span>
+                <div className="pt-3 border-t border-slate-200 space-y-1">
+                  <div className="flex justify-between items-baseline">
+                    <span className="font-semibold text-slate-950">
+                      {confirmed.isPortBalanceOrder ? 'Remaining Balance to Clear' : 'Total Estimated CIF'}
+                    </span>
+                    <span className="font-mono text-lg font-bold text-[#B91C1C] tabular-nums">
+                      {formatPrice(confirmed.totalCifUsd, { showCode: true })}
+                    </span>
+                  </div>
+                  {currency !== 'USD' && (
+                    <p className="text-[11px] font-mono text-slate-500 text-right tabular-nums">
+                      Base export settlement: USD ${confirmed.totalCifUsd.toLocaleString()}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -350,8 +361,8 @@ export function InquiryDrawer({
                         : shippingMethod;
                       const unitPriceLabel =
                         unitIsPb && v.portBalanceUsd
-                          ? `Balance $${v.portBalanceUsd.toLocaleString()}`
-                          : `CIF $${c.totalCifUsd.toLocaleString()}`;
+                          ? `Balance ${formatPrice(v.portBalanceUsd)}`
+                          : `CIF ${formatPrice(c.totalCifUsd)}`;
                       return (
                         <li
                           key={v.id}
@@ -410,13 +421,13 @@ export function InquiryDrawer({
                             <div className="flex justify-between text-slate-600">
                               <span>Original Shipped CIF</span>
                               <span className="font-mono line-through text-slate-400 tabular-nums">
-                                ${totals.originalCif.toLocaleString()}
+                                {formatPrice(totals.originalCif)}
                               </span>
                             </div>
                             <div className="flex justify-between text-emerald-800">
                               <span>Prior Buyer Deposit Paid</span>
                               <span className="font-mono font-medium tabular-nums">
-                                -${totals.deposit.toLocaleString()}
+                                {formatPrice(totals.deposit, { negate: true })}
                               </span>
                             </div>
                           </>
@@ -424,9 +435,14 @@ export function InquiryDrawer({
                         <div className="pt-2 border-t border-slate-200 flex justify-between items-baseline text-sm font-bold text-slate-950">
                           <span>Remaining Balance to Clear</span>
                           <span className="font-mono text-base text-[#B91C1C] tabular-nums">
-                            ${totals.cif.toLocaleString()}
+                            {formatPrice(totals.cif, { showCode: true })}
                           </span>
                         </div>
+                        {currency !== 'USD' && (
+                          <p className="text-[11px] font-mono text-slate-500 text-right tabular-nums">
+                            Base export invoice: USD ${totals.cif.toLocaleString()}
+                          </p>
+                        )}
                       </div>
                     </>
                   ) : (
@@ -482,24 +498,29 @@ export function InquiryDrawer({
                       <div className="pt-2 border-t border-slate-200 space-y-1.5 text-xs">
                         <div className="flex justify-between text-slate-600">
                           <span>Total FOB</span>
-                          <span className="font-mono tabular-nums">${totals.fob.toLocaleString()}</span>
+                          <span className="font-mono tabular-nums">{formatPrice(totals.fob)}</span>
                         </div>
                         <div className="flex justify-between text-slate-600">
                           <span>Ocean Freight &amp; Inspection</span>
                           <span className="font-mono tabular-nums">
-                            ${(totals.freight + totals.inspection).toLocaleString()}
+                            {formatPrice(totals.freight + totals.inspection)}
                           </span>
                         </div>
                         <div className="flex justify-between text-slate-600">
                           <span>Marine Cargo Insurance</span>
-                          <span className="font-mono tabular-nums">${totals.insurance.toLocaleString()}</span>
+                          <span className="font-mono tabular-nums">{formatPrice(totals.insurance)}</span>
                         </div>
                         <div className="pt-2 border-t border-slate-200 flex justify-between items-baseline text-sm font-bold text-slate-950">
                           <span>Estimated Total CIF</span>
                           <span className="font-mono text-base text-[#B91C1C] tabular-nums">
-                            ${totals.cif.toLocaleString()}
+                            {formatPrice(totals.cif, { showCode: true })}
                           </span>
                         </div>
+                        {currency !== 'USD' && (
+                          <p className="text-[11px] font-mono text-slate-500 text-right tabular-nums">
+                            Base export invoice: USD ${totals.cif.toLocaleString()}
+                          </p>
+                        )}
                       </div>
                     </>
                   )}

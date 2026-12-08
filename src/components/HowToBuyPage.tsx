@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { DESTINATION_PORTS } from '../data/ports';
 import { DestinationPort, PageRoute } from '../types/vehicle';
+import { useCurrency } from '../utils/currency';
 import { ExportProcessSection } from './ExportProcessSection';
 
 interface HowToBuyPageProps {
@@ -233,6 +234,7 @@ export function HowToBuyPage({
   onNavigate,
   onBackToStock,
 }: HowToBuyPageProps) {
+  const { formatPrice } = useCurrency();
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [activeStepId, setActiveStepId] = useState<string>(BUYING_STEPS[0].id);
 
@@ -819,13 +821,13 @@ export function HowToBuyPage({
                 <div className="p-3 bg-[#F8F9FA] border border-slate-200 rounded-lg">
                   <dt className="text-[11px] text-slate-500">Ro-Ro Rate (/m³)</dt>
                   <dd className="mt-0.5 font-mono font-bold text-slate-950 tabular-nums">
-                    ${selectedPort.roroRatePerM3}
+                    {formatPrice(selectedPort.roroRatePerM3)}
                   </dd>
                 </div>
                 <div className="p-3 bg-[#F8F9FA] border border-slate-200 rounded-lg">
                   <dt className="text-[11px] text-slate-500">20ft Container</dt>
                   <dd className="mt-0.5 font-mono font-bold text-slate-950 tabular-nums">
-                    ${selectedPort.containerFlatUsd.toLocaleString()}
+                    {formatPrice(selectedPort.containerFlatUsd)}
                   </dd>
                 </div>
                 <div className="p-3 bg-[#F8F9FA] border border-slate-200 rounded-lg">

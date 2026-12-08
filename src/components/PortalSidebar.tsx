@@ -18,6 +18,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { BodyType, Vehicle } from '../types/vehicle';
+import { useCurrency } from '../utils/currency';
 import { normalizeBodyType, normalizePlainText } from '../utils/textNormalize';
 import { BrandLogo, CountryFlagIcon } from './SidebarIcons';
 
@@ -268,6 +269,7 @@ export function PortalSidebar({
   onResetAll,
   onItemSelected,
 }: PortalSidebarProps) {
+  const { formatPrice } = useCurrency();
   const [collapsed, setCollapsed] = useState<Record<SectionKey, boolean>>({
     make: false,
     price: false,
@@ -308,37 +310,37 @@ export function PortalSidebar({
   const priceBrackets: { id: PriceBracket; label: string; count: number }[] = [
     {
       id: 'under-500',
-      label: 'Under $500',
+      label: `Under ${formatPrice(500)}`,
       count: vehicles.filter((v) => matchesPriceBracket(v.fobUsd, 'under-500')).length,
     },
     {
       id: '500-1000',
-      label: '$500 - $1,000',
+      label: `${formatPrice(500)} - ${formatPrice(1000)}`,
       count: vehicles.filter((v) => matchesPriceBracket(v.fobUsd, '500-1000')).length,
     },
     {
       id: '1000-1500',
-      label: '$1,000 - $1,500',
+      label: `${formatPrice(1000)} - ${formatPrice(1500)}`,
       count: vehicles.filter((v) => matchesPriceBracket(v.fobUsd, '1000-1500')).length,
     },
     {
       id: '1500-2000',
-      label: '$1,500 - $2,000',
+      label: `${formatPrice(1500)} - ${formatPrice(2000)}`,
       count: vehicles.filter((v) => matchesPriceBracket(v.fobUsd, '1500-2000')).length,
     },
     {
       id: '2000-2500',
-      label: '$2,000 - $2,500',
+      label: `${formatPrice(2000)} - ${formatPrice(2500)}`,
       count: vehicles.filter((v) => matchesPriceBracket(v.fobUsd, '2000-2500')).length,
     },
     {
       id: '2500-4000',
-      label: '$2,500 - $4,000',
+      label: `${formatPrice(2500)} - ${formatPrice(4000)}`,
       count: vehicles.filter((v) => matchesPriceBracket(v.fobUsd, '2500-4000')).length,
     },
     {
       id: 'over-4000',
-      label: 'Over $4,000',
+      label: `Over ${formatPrice(4000)}`,
       count: vehicles.filter((v) => matchesPriceBracket(v.fobUsd, 'over-4000')).length,
     },
   ];

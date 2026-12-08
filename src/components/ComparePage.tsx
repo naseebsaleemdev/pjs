@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft, Car, Check, Plus, X } from 'lucide-react';
 import { calculateVehicleCif } from '../data/ports';
 import { DestinationPort, ShippingMethod, Vehicle } from '../types/vehicle';
+import { useCurrency } from '../utils/currency';
 import { normalizeBodyType, normalizePlainText } from '../utils/textNormalize';
 
 interface ComparePageProps {
@@ -38,6 +39,7 @@ export function ComparePage({
   onBackToStock,
 }: ComparePageProps) {
   const [differencesOnly, setDifferencesOnly] = useState(false);
+  const { currency, formatPrice } = useCurrency();
 
   const lowestFobId =
     vehicles.length > 1
@@ -57,8 +59,8 @@ export function ComparePage({
   const rows: SpecRow[] = [
     {
       key: 'fob',
-      label: 'FOB Price (USD)',
-      getValue: (v) => `$${v.fobUsd.toLocaleString()}`,
+      label: `FOB Price (${currency})`,
+      getValue: (v) => formatPrice(v.fobUsd),
       getBestId: () => lowestFobId,
       mono: true,
     },
@@ -66,7 +68,7 @@ export function ComparePage({
       key: 'cif',
       label: `Est. CIF (${selectedPort.portName})`,
       getValue: (v) =>
-        `$${calculateVehicleCif(v, selectedPort, shippingMethod, includeInsurance).totalCifUsd.toLocaleString()}`,
+        formatPrice(calculateVehicleCif(v, selectedPort, shippingMethod, includeInsurance).totalCifUsd),
       getBestId: () => lowestFobId,
       mono: true,
     },

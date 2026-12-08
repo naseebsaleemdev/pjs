@@ -1,6 +1,7 @@
 import { Calendar, Check, Edit3, GitCompareArrows, MessageSquare, Plus } from 'lucide-react';
 import { calculateVehicleCif } from '../data/ports';
 import { DestinationPort, ShippingMethod, Vehicle } from '../types/vehicle';
+import { useCurrency } from '../utils/currency';
 import { getPortArrivalSummary } from '../utils/portSchedule';
 import { normalizePlainText } from '../utils/textNormalize';
 import { PortPickupTracker } from './PortPickupTracker';
@@ -37,6 +38,7 @@ export function VehicleCard({
   onQuickQuote,
   onEdit,
 }: VehicleCardProps) {
+  const { formatPrice } = useCurrency();
   const cif = calculateVehicleCif(vehicle, selectedPort, shippingMethod, includeInsurance);
   const photoCount = Math.max(vehicle.galleryImages?.length || 0, vehicle.photoCount || 0) || 1;
   const arrivalInfo = getPortArrivalSummary(vehicle);
@@ -142,14 +144,14 @@ export function VehicleCard({
                   <div className="flex justify-between text-slate-500">
                     <span>Original CIF Value</span>
                     <span className="font-mono tabular-nums line-through">
-                      ${((vehicle.depositUsd || 0) + vehicle.portBalanceUsd).toLocaleString()}
+                      {formatPrice((vehicle.depositUsd || 0) + vehicle.portBalanceUsd)}
                     </span>
                   </div>
                   {typeof vehicle.depositUsd === 'number' && vehicle.depositUsd > 0 && (
                     <div className="flex justify-between text-emerald-800">
                       <span>Prior Deposit Paid</span>
                       <span className="font-mono font-medium tabular-nums">
-                        -${vehicle.depositUsd.toLocaleString()}
+                        {formatPrice(vehicle.depositUsd, { negate: true })}
                       </span>
                     </div>
                   )}
@@ -158,7 +160,7 @@ export function VehicleCard({
                       Balance Due to Clear
                     </span>
                     <span className="font-mono text-xl font-bold text-[#B91C1C] tabular-nums">
-                      ${vehicle.portBalanceUsd.toLocaleString()}
+                      {formatPrice(vehicle.portBalanceUsd)}
                     </span>
                   </div>
                   <div className="flex justify-between text-[11px] text-slate-500">
@@ -173,7 +175,7 @@ export function VehicleCard({
                   <div>
                     <span className="block text-[11px] text-slate-500">FOB Price</span>
                     <span className="font-mono text-lg font-bold text-slate-950 tabular-nums">
-                      ${vehicle.fobUsd.toLocaleString()}
+                      {formatPrice(vehicle.fobUsd)}
                     </span>
                   </div>
                   <div className="text-right">
@@ -181,7 +183,7 @@ export function VehicleCard({
                       Port Balance ({vehicle.portBalancePort})
                     </span>
                     <span className="font-mono text-base font-bold text-[#B91C1C] tabular-nums">
-                      ${cif.totalCifUsd.toLocaleString()}
+                      {formatPrice(cif.totalCifUsd)}
                     </span>
                   </div>
                 </div>
@@ -192,7 +194,7 @@ export function VehicleCard({
               <div>
                 <span className="block text-[11px] text-slate-500">FOB Price</span>
                 <span className="font-mono text-lg font-bold text-slate-950 tabular-nums">
-                  ${vehicle.fobUsd.toLocaleString()}
+                  {formatPrice(vehicle.fobUsd)}
                 </span>
               </div>
               <div className="text-right">
@@ -200,7 +202,7 @@ export function VehicleCard({
                   Total CIF ({selectedPort.portName})
                 </span>
                 <span className="font-mono text-base font-bold text-[#B91C1C] tabular-nums">
-                  ${cif.totalCifUsd.toLocaleString()}
+                  {formatPrice(cif.totalCifUsd)}
                 </span>
               </div>
             </div>

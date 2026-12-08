@@ -4,6 +4,7 @@ import {
   BookOpen,
   Car,
   ClipboardList,
+  Coins,
   FileSearch,
   Gavel,
   Heart,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import { DESTINATION_PORTS } from '../data/ports';
 import { DestinationPort, PageRoute, ShippingMethod } from '../types/vehicle';
+import { CurrencyCode, useCurrency } from '../utils/currency';
 
 interface NavbarProps {
   currentRoute: PageRoute;
@@ -53,6 +55,7 @@ export function Navbar({
   onChangeShippingMethod,
 }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { currency, currencies, setCurrency } = useCurrency();
 
   const isRoute = (name: PageRoute['name']) => currentRoute.name === name;
 
@@ -283,6 +286,122 @@ export function Navbar({
         </div>
       </header>
 
+      {/* Slim Non-Sticky Export Port, Shipping & Currency Utility Strip */}
+      {currentRoute.name !== 'admin' && (
+        <div
+          aria-label="Export Port, Shipping Method, and Currency Switcher"
+          className="bg-[#0F172A] text-slate-200 border-b border-slate-800 print:hidden"
+        >
+          <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            {/* Left Stock Summary (Desktop) */}
+            <div className="hidden md:flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => onNavigate({ name: 'used-cars' })}
+                className="font-mono text-slate-300 hover:text-white transition-colors cursor-pointer tabular-nums whitespace-nowrap"
+              >
+                Japan Stock: <strong className="text-white">{japanStockCount} Units</strong>
+              </button>
+              <span className="text-slate-600" aria-hidden="true">
+                ·
+              </span>
+              <button
+                type="button"
+                onClick={() => onNavigate({ name: 'port-deals' })}
+                className="font-semibold text-amber-300 hover:text-amber-200 underline underline-offset-4 decoration-amber-400/50 cursor-pointer tabular-nums whitespace-nowrap"
+              >
+                Port Deals ({portBalanceCount}) →
+              </button>
+            </div>
+
+            {/* Right Controls: Port, Auto-Detect, Shipping Method & Currency Switcher */}
+            <div className="flex flex-wrap items-center justify-between md:justify-end gap-2 sm:gap-3 w-full md:w-auto">
+              {/* Destination Port Selector */}
+              <div className="flex items-center gap-1.5 min-w-0">
+                <label htmlFor="desktop-port-select" className="text-[11px] text-slate-400 whitespace-nowrap hidden sm:inline">
+                  Port:
+                </label>
+                <select
+                  id="desktop-port-select"
+                  aria-label="Select destination port"
+                  value={selectedPort.id}
+                  onChange={(e) => {
+                    const found = DESTINATION_PORTS.find((p) => p.id === e.target.value);
+                    if (found) onSelectPort(found);
+                  }}
+                  className="max-w-[165px] sm:max-w-[210px] px-2 py-1 text-xs font-medium bg-slate-800 border border-slate-700 rounded-md text-white focus:outline-none focus:border-[#B91C1C] cursor-pointer"
+                >
+                  {DESTINATION_PORTS.map((port) => (
+                    <option key={port.id} value={port.id}>
+                      {port.portName}, {port.country}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={onRedetectPort}
+                  disabled={isDetectingPort}
+                  title={
+                    detectedLocationLabel
+                      ? `Nearest port auto-detected (${detectedLocationLabel}). Click to re-detect.`
+                      : 'Auto-detect nearest destination port'
+                  }
+                  aria-label="Auto-detect nearest destination port"
+                  className="hidden sm:inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-md text-emerald-300 disabled:opacity-60 cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>{isDetectingPort ? 'Detecting...' : 'Auto'}</span>
+                </button>
+              </div>
+
+              {/* Shipping Method Segmented Toggle (Desktop) */}
+              <div
+                className="hidden lg:flex items-center gap-0.5 p-0.5 bg-slate-800 border border-slate-700 rounded-md"
+                role="group"
+                aria-label="Shipping Method"
+              >
+                {(['Ro-Ro Vessel', 'Container (20ft)'] as ShippingMethod[]).map((method) => (
+                  <button
+                    key={method}
+                    type="button"
+                    onClick={() => onChangeShippingMethod(method)}
+                    className={`px-2 py-0.5 text-[11px] font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${
+                      shippingMethod === method
+                        ? 'bg-[#B91C1C] text-white'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {method === 'Ro-Ro Vessel' ? 'Ro-Ro' : '20ft'}
+                  </button>
+                ))}
+              </div>
+
+              {/* Currency Switcher */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                <label htmlFor="header-currency-select" className="text-[11px] text-slate-400 whitespace-nowrap hidden sm:inline">
+                  Currency:
+                </label>
+                <select
+                  id="header-currency-select"
+                  aria-label="Select display currency"
+                  value={currency}
+                  onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+                  className="px-2 py-1 text-xs font-semibold bg-slate-800 border border-slate-700 rounded-md text-white focus:outline-none focus:border-[#B91C1C] cursor-pointer tabular-nums"
+                >
+                  {currencies.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.code} ({c.symbol.trim()}) — {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Mobile Slide-Over Sidebar Drawer */}
       <div
         id="mobile-nav-sidebar"
@@ -464,6 +583,27 @@ export function Navbar({
                         )
                       )}
                     </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="mobile-currency-select"
+                      className="block text-[11px] font-medium text-slate-300"
+                    >
+                      Display Currency
+                    </label>
+                    <select
+                      id="mobile-currency-select"
+                      value={currency}
+                      onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+                      className="w-full px-2.5 py-2 text-xs font-semibold bg-slate-800 border border-slate-700 rounded-lg text-white focus:outline-none focus:border-[#B91C1C]"
+                    >
+                      {currencies.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.code} ({c.symbol.trim()}) — {c.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <button

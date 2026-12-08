@@ -43,6 +43,7 @@ import {
 } from './PortalSidebar';
 import { VehicleCard } from './VehicleCard';
 import { VehicleRowCard } from './VehicleRowCard';
+import { useCurrency } from '../utils/currency';
 import { normalizePlainText } from '../utils/textNormalize';
 
 const PORT_DEALS_FIXED_PORT_KEY = 'pjs_port_deals_fixed_port_v1';
@@ -165,6 +166,7 @@ export function PortDealsPage({
   onEditVehicle,
   onNavigate,
 }: PortDealsPageProps) {
+  const { currency, formatPrice } = useCurrency();
   // Fixed destination port filter ('all' | 'port:<id>' | 'raw:<portLabel>'), persisted across navigation
   const [nearbyPortValue, setNearbyPortValue] = useState<string>(() => {
     try {
@@ -779,7 +781,7 @@ export function PortDealsPage({
 
           <div>
             <label htmlFor="pd-fob" className="block text-[11px] font-semibold text-slate-600 mb-1">
-              Max Price (USD)
+              Max Price ({currency})
             </label>
             <select
               id="pd-fob"
@@ -788,10 +790,10 @@ export function PortDealsPage({
               className="w-full px-2.5 py-2 text-xs bg-[#F8F9FA] border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#B91C1C]"
             >
               <option value="All">No Limit</option>
-              <option value="10000">Under $10,000</option>
-              <option value="15000">Under $15,000</option>
-              <option value="20000">Under $20,000</option>
-              <option value="30000">Under $30,000</option>
+              <option value="10000">Under {formatPrice(10000)}</option>
+              <option value="15000">Under {formatPrice(15000)}</option>
+              <option value="20000">Under {formatPrice(20000)}</option>
+              <option value="30000">Under {formatPrice(30000)}</option>
             </select>
           </div>
 

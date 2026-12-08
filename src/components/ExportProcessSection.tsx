@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Anchor, Search } from 'lucide-react';
 import { DESTINATION_PORTS } from '../data/ports';
 import { DestinationPort, PortRegion } from '../types/vehicle';
+import { useCurrency } from '../utils/currency';
 
 interface ExportProcessSectionProps {
   selectedPort: DestinationPort;
@@ -57,6 +58,7 @@ export function ExportProcessSection({
   selectedPort,
   onSelectPort,
 }: ExportProcessSectionProps) {
+  const { formatPrice } = useCurrency();
   const [regionFilter, setRegionFilter] = useState<'All Regions' | PortRegion>('All Regions');
   const [letterFilter, setLetterFilter] = useState<string>('ALL');
   const [portQuery, setPortQuery] = useState<string>('');
@@ -249,10 +251,10 @@ export function ExportProcessSection({
                         {port.region}
                       </td>
                       <td className="py-3 px-4 text-right font-mono text-slate-900 tabular-nums whitespace-nowrap">
-                        ${port.roroRatePerM3}
+                        {formatPrice(port.roroRatePerM3)}
                       </td>
                       <td className="py-3 px-4 text-right font-mono text-slate-900 tabular-nums whitespace-nowrap">
-                        ${port.containerFlatUsd.toLocaleString()}
+                        {formatPrice(port.containerFlatUsd)}
                       </td>
                       <td className="py-3 px-4 font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
                         {port.transitDays}
