@@ -31,6 +31,11 @@ import {
   Vehicle,
 } from '../types/vehicle';
 import { getPortArrivalSummary } from '../utils/portSchedule';
+import {
+  normalizeBodyType,
+  normalizeMultilinePlainText,
+  normalizePlainText,
+} from '../utils/textNormalize';
 import { useNormalizedVehicleImage } from '../utils/vehicleImageTools';
 import { PortPickupTracker } from './PortPickupTracker';
 import { VehicleWatermark } from './VehicleWatermark';
@@ -205,13 +210,28 @@ export function VehicleSinglePage({
     ? vehicle.portBalanceUsd || 0
     : cif.totalCifUsd;
 
-  const carOptionsSummary = resolveVehicleCarOptions(vehicle.features);
+  const cleanMake = normalizePlainText(vehicle.make);
+  const cleanModel = normalizePlainText(vehicle.model);
+  const cleanTrim = normalizePlainText(vehicle.trim);
+  const cleanStockNo = normalizePlainText(vehicle.stockNo);
+  const cleanChassis = normalizePlainText(vehicle.chassisCode);
+  const cleanColor = normalizePlainText(vehicle.color);
+  const cleanBodyType = normalizeBodyType(vehicle.bodyType);
+  const cleanAuctionGrade = normalizePlainText(vehicle.auctionGrade) || '4.5';
+  const cleanExteriorGrade = normalizePlainText(vehicle.exteriorGrade) || 'A';
+  const cleanInteriorGrade = normalizePlainText(vehicle.interiorGrade) || 'A';
+  const cleanInspectorNote = normalizeMultilinePlainText(vehicle.inspectorNote);
+
+  const carOptionsSummary = resolveVehicleCarOptions(
+    (vehicle.features || []).map((f) => normalizePlainText(f)).filter(Boolean)
+  );
 
   const relatedVehicles = allVehicles
     .filter(
       (v) =>
         v.id !== vehicle.id &&
-        (v.make === vehicle.make || v.bodyType === vehicle.bodyType)
+        (normalizePlainText(v.make).toUpperCase() === cleanMake.toUpperCase() ||
+          normalizeBodyType(v.bodyType) === cleanBodyType)
     )
     .slice(0, 4);
 
@@ -229,9 +249,9 @@ export function VehicleSinglePage({
   const specRows: { labelA: string; valA: string; labelB: string; valB: string }[] = [
     {
       labelA: 'Ref No. / Stock ID',
-      valA: vehicle.stockNo,
+      valA: cleanStockNo,
       labelB: 'Chassis / Frame No.',
-      valB: vehicle.chassisCode,
+      valB: cleanChassis,
     },
     {
       labelA: 'Reg. Year',
@@ -255,13 +275,13 @@ export function VehicleSinglePage({
       labelA: 'Steering',
       valA: vehicle.steering,
       labelB: 'Body Style',
-      valB: vehicle.bodyType,
+      valB: cleanBodyType,
     },
     {
       labelA: 'Doors / Seats',
       valA: `${vehicle.doors} Doors / ${vehicle.seats} Seats`,
       labelB: 'Exterior Color',
-      valB: vehicle.color,
+      valB: cleanColor,
     },
     {
       labelA: 'Shipping Volume',
@@ -271,9 +291,9 @@ export function VehicleSinglePage({
     },
     {
       labelA: 'Auction Grade',
-      valA: `Grade ${vehicle.auctionGrade}`,
+      valA: `Grade ${cleanAuctionGrade}`,
       labelB: 'Ext / Int Grade',
-      valB: `Ext ${vehicle.exteriorGrade} / Int ${vehicle.interiorGrade}`,
+      valB: `Ext ${cleanExteriorGrade} / Int ${cleanInteriorGrade}`,
     },
     {
       labelA: 'Availability',
@@ -310,19 +330,19 @@ export function VehicleSinglePage({
             type="button"
             onClick={() => {
               if (onFilterMake) {
-                onFilterMake(vehicle.make);
+                onFilterMake(cleanMake);
               } else {
                 onBackToStock();
               }
             }}
             className="hover:text-[#B91C1C] hover:underline cursor-pointer"
           >
-            {vehicle.make}
+            {cleanMake}
           </button>
           <ChevronRight className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-          <span className="text-slate-700">{vehicle.model}</span>
+          <span className="text-slate-700">{cleanModel}</span>
           <ChevronRight className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-          <span className="font-mono font-semibold text-slate-950">{vehicle.stockNo}</span>
+          <span className="font-mono font-semibold text-slate-950">{cleanStockNo}</span>
         </nav>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -407,15 +427,15 @@ export function VehicleSinglePage({
       <div className="bg-white border border-slate-200 rounded-xl px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-950 tracking-tight">
-            {vehicle.year} {vehicle.make} {vehicle.model} {vehicle.trim}
+            {vehicle.year} {cleanMake} {cleanModel} {cleanTrim}
           </h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
             <span>
-              Stock No.: <strong className="font-mono text-slate-950">{vehicle.stockNo}</strong>
+              Stock No.: <strong className="font-mono text-slate-950">{cleanStockNo}</strong>
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              Chassis: <strong className="font-mono text-slate-950">{vehicle.chassisCode}</strong>
+              Chassis: <strong className="font-mono text-slate-950">{cleanChassis}</strong>
             </span>
             <span aria-hidden="true">·</span>
             <span>
@@ -428,7 +448,7 @@ export function VehicleSinglePage({
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              Grade <strong className="font-mono text-slate-950">{vehicle.auctionGrade}</strong> ({vehicle.exteriorGrade}/{vehicle.interiorGrade})
+              Grade <strong className="font-mono text-slate-950">{cleanAuctionGrade}</strong> ({cleanExteriorGrade}/{cleanInteriorGrade})
             </span>
           </div>
         </div>
@@ -791,11 +811,11 @@ export function VehicleSinglePage({
                 Yard Inspector Assessment &amp; Export Documents
               </h2>
               <span className="font-mono text-xs text-slate-700 tabular-nums">
-                Grade {vehicle.auctionGrade} · Ext {vehicle.exteriorGrade} · Int {vehicle.interiorGrade}
+                Grade {cleanAuctionGrade} · Ext {cleanExteriorGrade} · Int {cleanInteriorGrade}
               </span>
             </div>
-            <p className="text-sm text-slate-700 leading-relaxed">
-              {vehicle.inspectorNote}
+            <p className="text-sm font-normal text-slate-700 leading-relaxed whitespace-pre-line">
+              {cleanInspectorNote}
             </p>
             <p className="text-xs text-slate-500 pt-1">
               Includes verified Export Certificate (Yushutsu Massho), pre-shipment odometer/radiation inspection, and Bill of Lading via DHL courier.
@@ -1136,10 +1156,10 @@ export function VehicleSinglePage({
                   </div>
                   <div className="p-4">
                     <p className="font-mono text-[11px] text-slate-500">
-                      {rel.stockNo} · {rel.yardPort} · Grade {rel.auctionGrade}
+                      {normalizePlainText(rel.stockNo)} · {rel.yardPort} · Grade {normalizePlainText(rel.auctionGrade)}
                     </p>
                     <h3 className="mt-1 font-display text-sm font-bold text-slate-950 truncate">
-                      {rel.year} {rel.make} {rel.model}
+                      {rel.year} {normalizePlainText(rel.make)} {normalizePlainText(rel.model)}
                     </h3>
                     <div className="mt-2 flex items-baseline justify-between font-mono text-xs tabular-nums">
                       <span className="font-bold text-slate-950">

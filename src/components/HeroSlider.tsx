@@ -11,7 +11,8 @@ import {
 } from 'lucide-react';
 import { HERO_PORT_IMAGE } from '../data/vehicles';
 import { BodyType, DestinationPort, SteeringSide, Vehicle } from '../types/vehicle';
-import { matchesBodyTypeFilter } from './PortalSidebar';
+import { normalizeBodyType, normalizePlainText } from '../utils/textNormalize';
+import { matchesBodyTypeFilter, matchesMakeFilter } from './PortalSidebar';
 
 interface HeroSliderProps {
   selectedPort: DestinationPort;
@@ -64,8 +65,7 @@ const BODY_TYPE_OPTIONS: BodyType[] = [
   'Coupe',
   'Wagon',
   'Van / Mini Van',
-  'Pickup',
-  'Truck',
+  'Pickup Truck',
   'Bus',
   'Mini Bus',
 ];
@@ -139,9 +139,10 @@ export function HeroSlider({
 
   const featuredSuvCar = useMemo(() => {
     return (
-      vehicles.find(
-        (v) => v.bodyType === 'SUV' || v.bodyType === 'SUV/Crossover' || v.bodyType === 'Pickup'
-      ) ?? vehicles[0]
+      vehicles.find((v) => {
+        const bt = normalizeBodyType(v.bodyType);
+        return bt === 'SUV' || bt === 'SUV/Crossover' || bt === 'Pickup Truck';
+      }) ?? vehicles[0]
     );
   }, [vehicles]);
 
@@ -243,11 +244,21 @@ export function HeroSlider({
   const currentSlide = slides[activeIndex] ?? slides[0];
 
   const makeCounts = useMemo(() => {
-    const map = new Map<string, number>();
+    const map = new Map<string, { label: string; count: number }>();
     vehicles.forEach((v) => {
-      map.set(v.make, (map.get(v.make) ?? 0) + 1);
+      const clean = normalizePlainText(v.make);
+      if (!clean) return;
+      const key = clean.toUpperCase();
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key, { label: clean, count: 1 });
+      }
     });
-    return Array.from(map.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    return Array.from(map.values())
+      .map((entry): [string, number] => [entry.label, entry.count])
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   }, [vehicles]);
 
   const hasActiveSearchFilters =
@@ -520,7 +531,9 @@ export function HeroSlider({
                             </span>
                           </button>
                           {makeCounts.map(([make, count]) => {
-                            const active = selectedMake === make;
+                            const active =
+                              selectedMake !== 'All' &&
+                              matchesMakeFilter(make, selectedMake);
                             return (
                               <button
                                 key={make}

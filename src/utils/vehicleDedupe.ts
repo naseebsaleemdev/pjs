@@ -1,4 +1,5 @@
 import { Vehicle } from '../types/vehicle';
+import { normalizePlainText } from './textNormalize';
 
 const GENERIC_CHASSIS_VALUES = new Set([
   '',
@@ -12,10 +13,7 @@ const GENERIC_CHASSIS_VALUES = new Set([
 ]);
 
 function normText(value: unknown): string {
-  return String(value ?? '')
-    .trim()
-    .replace(/\s+/g, ' ')
-    .toUpperCase();
+  return normalizePlainText(value).toUpperCase();
 }
 
 export function sanitizeVehicleDocId(rawId: string): string {

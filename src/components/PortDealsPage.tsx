@@ -43,6 +43,7 @@ import {
 } from './PortalSidebar';
 import { VehicleCard } from './VehicleCard';
 import { VehicleRowCard } from './VehicleRowCard';
+import { normalizePlainText } from '../utils/textNormalize';
 
 const PORT_DEALS_FIXED_PORT_KEY = 'pjs_port_deals_fixed_port_v1';
 
@@ -73,8 +74,7 @@ const BODY_OPTIONS: BodyType[] = [
   'All',
   'SUV',
   'SUV/Crossover',
-  'Truck',
-  'Pick up',
+  'Pickup Truck',
   'Van',
   'Sedan',
   'Bus',
@@ -199,10 +199,16 @@ export function PortDealsPage({
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
   const [showMobileSidebar, setShowMobileSidebar] = useState<boolean>(false);
 
-  const makes = useMemo(
-    () => Array.from(new Set(portBalanceVehicles.map((v) => v.make))).sort(),
-    [portBalanceVehicles]
-  );
+  const makes = useMemo(() => {
+    const map = new Map<string, string>();
+    portBalanceVehicles.forEach((v) => {
+      const clean = normalizePlainText(v.make);
+      if (!clean) return;
+      const upper = clean.toUpperCase();
+      if (!map.has(upper)) map.set(upper, clean);
+    });
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [portBalanceVehicles]);
 
   // Active ports that currently have Port Deals inventory
   const activeDealPorts = useMemo(() => {

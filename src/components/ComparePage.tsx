@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft, Car, Check, Plus, X } from 'lucide-react';
 import { calculateVehicleCif } from '../data/ports';
 import { DestinationPort, ShippingMethod, Vehicle } from '../types/vehicle';
+import { normalizeBodyType, normalizePlainText } from '../utils/textNormalize';
 
 interface ComparePageProps {
   vehicles: Vehicle[];
@@ -72,13 +73,14 @@ export function ComparePage({
     {
       key: 'stock',
       label: 'Stock Number',
-      getValue: (v) => v.stockNo,
+      getValue: (v) => normalizePlainText(v.stockNo),
       mono: true,
     },
     {
       key: 'grade',
       label: 'Auction Grade (Ext / Int)',
-      getValue: (v) => `${v.auctionGrade} (${v.exteriorGrade} / ${v.interiorGrade})`,
+      getValue: (v) =>
+        `${normalizePlainText(v.auctionGrade)} (${normalizePlainText(v.exteriorGrade)} / ${normalizePlainText(v.interiorGrade)})`,
       mono: true,
     },
     {
@@ -98,7 +100,7 @@ export function ComparePage({
     {
       key: 'chassis',
       label: 'Chassis Code',
-      getValue: (v) => v.chassisCode,
+      getValue: (v) => normalizePlainText(v.chassisCode),
       mono: true,
     },
     {
@@ -130,12 +132,12 @@ export function ComparePage({
     {
       key: 'body',
       label: 'Body Type',
-      getValue: (v) => v.bodyType,
+      getValue: (v) => normalizeBodyType(v.bodyType),
     },
     {
       key: 'color',
       label: 'Exterior Color',
-      getValue: (v) => v.color,
+      getValue: (v) => normalizePlainText(v.color),
     },
     {
       key: 'capacity',
@@ -262,10 +264,10 @@ export function ComparePage({
                               onClick={() => onInspectVehicle(v)}
                               className="font-display text-sm font-bold text-slate-950 hover:text-[#B91C1C] text-left cursor-pointer"
                             >
-                              {v.year} {v.make} {v.model}
+                              {v.year} {normalizePlainText(v.make)} {normalizePlainText(v.model)}
                             </button>
                             <p className="text-xs font-normal text-slate-500 truncate">
-                              {v.trim}
+                              {normalizePlainText(v.trim)}
                             </p>
                           </div>
 

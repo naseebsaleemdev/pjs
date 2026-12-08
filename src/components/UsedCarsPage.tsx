@@ -26,6 +26,7 @@ import {
 } from './PortalSidebar';
 import { VehicleCard } from './VehicleCard';
 import { VehicleRowCard } from './VehicleRowCard';
+import { normalizePlainText } from '../utils/textNormalize';
 
 type SortOption = 'fob-asc' | 'fob-desc' | 'year-desc' | 'mileage-asc';
 
@@ -79,8 +80,7 @@ const BODY_OPTIONS: BodyType[] = [
   'All',
   'SUV',
   'SUV/Crossover',
-  'Truck',
-  'Pick up',
+  'Pickup Truck',
   'Van',
   'Sedan',
   'Bus',
@@ -146,7 +146,14 @@ export function UsedCarsPage({
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
   const [showMobileSidebar, setShowMobileSidebar] = useState(false);
 
-  const makes = Array.from(new Set(vehicles.map((v) => v.make))).sort();
+  const makeMap = new Map<string, string>();
+  vehicles.forEach((v) => {
+    const clean = normalizePlainText(v.make);
+    if (!clean) return;
+    const upper = clean.toUpperCase();
+    if (!makeMap.has(upper)) makeMap.set(upper, clean);
+  });
+  const makes = Array.from(makeMap.values()).sort((a, b) => a.localeCompare(b));
 
   const hasActiveFilters =
     selectedMake !== 'All' ||

@@ -1,6 +1,6 @@
 import { RotateCcw, Search } from 'lucide-react';
 import { BodyType, Vehicle } from '../types/vehicle';
-import { matchesBodyTypeFilter } from './PortalSidebar';
+import { matchesBodyTypeFilter, matchesMakeFilter } from './PortalSidebar';
 
 interface PortalSearchHeroProps {
   vehicles: Vehicle[];
@@ -151,8 +151,8 @@ export function PortalSearchHero({
           </h3>
           <div className="grid grid-cols-3 gap-2">
             {POPULAR_MAKES.map((make) => {
-              const count = vehicles.filter((v) => v.make === make).length;
-              const active = selectedMake === make;
+              const count = vehicles.filter((v) => matchesMakeFilter(v.make, make)).length;
+              const active = selectedMake !== 'All' && matchesMakeFilter(selectedMake, make);
               return (
                 <button
                   key={make}

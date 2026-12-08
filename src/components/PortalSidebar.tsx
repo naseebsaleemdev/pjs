@@ -18,6 +18,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { BodyType, Vehicle } from '../types/vehicle';
+import { normalizeBodyType, normalizePlainText } from '../utils/textNormalize';
 import { BrandLogo, CountryFlagIcon } from './SidebarIcons';
 
 export type PriceBracket =
@@ -52,28 +53,30 @@ export type SpecialFilter =
 
 export function matchesMakeFilter(vehicleMake: string, selectedMake: string): boolean {
   if (selectedMake === 'All') return true;
-  return vehicleMake.trim().toUpperCase() === selectedMake.trim().toUpperCase();
+  return (
+    normalizePlainText(vehicleMake).toUpperCase() ===
+    normalizePlainText(selectedMake).toUpperCase()
+  );
 }
 
 export function matchesBodyTypeFilter(vehicleBody: string, selectedBody: BodyType): boolean {
   if (selectedBody === 'All') return true;
-  if (selectedBody === 'Pick up' || selectedBody === 'Pickup') {
-    return vehicleBody === 'Pickup' || vehicleBody === 'Pick up';
+  const normVehicle = normalizeBodyType(vehicleBody);
+  const normSelected = normalizeBodyType(selectedBody);
+  if (normSelected === 'Van') {
+    return normVehicle === 'Van' || normVehicle === 'Van / Mini Van';
   }
-  if (selectedBody === 'Van') {
-    return vehicleBody === 'Van' || vehicleBody === 'Van / Mini Van';
+  if (normSelected === 'Mini Van') {
+    return normVehicle === 'Mini Van' || normVehicle === 'Van / Mini Van';
   }
-  if (selectedBody === 'Mini Van') {
-    return vehicleBody === 'Mini Van' || vehicleBody === 'Van / Mini Van';
-  }
-  if (selectedBody === 'Van / Mini Van') {
+  if (normSelected === 'Van / Mini Van') {
     return (
-      vehicleBody === 'Van / Mini Van' ||
-      vehicleBody === 'Van' ||
-      vehicleBody === 'Mini Van'
+      normVehicle === 'Van / Mini Van' ||
+      normVehicle === 'Van' ||
+      normVehicle === 'Mini Van'
     );
   }
-  return vehicleBody === selectedBody;
+  return normVehicle === normSelected;
 }
 
 export function matchesPriceBracket(fobUsd: number, bracket: PriceBracket): boolean {
@@ -211,8 +214,7 @@ const BEFORWARD_MAKES = [
 const BODY_TYPES: { id: BodyType; label: string; kind: 'car' | 'truck' | 'bus' | 'gear' }[] = [
   { id: 'SUV', label: 'SUV', kind: 'car' },
   { id: 'SUV/Crossover', label: 'SUV/Crossover', kind: 'car' },
-  { id: 'Truck', label: 'Truck', kind: 'truck' },
-  { id: 'Pick up', label: 'Pick up', kind: 'truck' },
+  { id: 'Pickup Truck', label: 'Pickup Truck', kind: 'truck' },
   { id: 'Van', label: 'Van', kind: 'bus' },
   { id: 'Sedan', label: 'Sedan', kind: 'car' },
   { id: 'Bus', label: 'Bus', kind: 'bus' },
@@ -284,11 +286,12 @@ export function PortalSidebar({
   const canonicalMakeByUpper = new Map<string, string>();
 
   vehicles.forEach((v) => {
-    const raw = v.make.trim();
-    const upper = raw.toUpperCase();
+    const cleanRaw = normalizePlainText(v.make);
+    if (!cleanRaw) return;
+    const upper = cleanRaw.toUpperCase();
     makeCountsUpper.set(upper, (makeCountsUpper.get(upper) || 0) + 1);
     if (!canonicalMakeByUpper.has(upper)) {
-      canonicalMakeByUpper.set(upper, raw);
+      canonicalMakeByUpper.set(upper, cleanRaw);
     }
   });
 
@@ -510,7 +513,7 @@ export function PortalSidebar({
               const count = makeCountsUpper.get(upperMake) || 0;
               const isSelected =
                 selectedMake !== 'All' &&
-                selectedMake.trim().toUpperCase() === upperMake;
+                normalizePlainText(selectedMake).toUpperCase() === upperMake;
               const targetMakeValue = canonicalMakeByUpper.get(upperMake) || upperMake;
 
               return (

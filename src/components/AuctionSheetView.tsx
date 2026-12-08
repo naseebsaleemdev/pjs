@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Printer, X } from 'lucide-react';
 import { resolveVehicleCarOptions } from '../data/carOptions';
 import { AuctionSheetPanelMarks, Vehicle } from '../types/vehicle';
+import { normalizeMultilinePlainText, normalizePlainText } from '../utils/textNormalize';
 
 function formatTransmissionShort(trans: Vehicle['transmission']): string {
   switch (trans) {
@@ -29,16 +30,20 @@ function formatFuelSheet(fuel: Vehicle['fuel']): string {
 }
 
 function deriveModelType(vehicle: Vehicle): string {
-  if (vehicle.auctionSheet?.modelType?.trim()) {
-    return vehicle.auctionSheet.modelType.trim().toUpperCase();
+  const customType = normalizePlainText(vehicle.auctionSheet?.modelType);
+  if (customType) {
+    return customType.toUpperCase();
   }
-  const prefix = (vehicle.chassisCode || '').split('-')[0]?.trim();
-  return prefix ? prefix.toUpperCase() : vehicle.make.slice(0, 4).toUpperCase();
+  const prefix = normalizePlainText(vehicle.chassisCode).split('-')[0]?.trim();
+  return prefix
+    ? prefix.toUpperCase()
+    : normalizePlainText(vehicle.make).slice(0, 4).toUpperCase();
 }
 
 function deriveAirconCode(vehicle: Vehicle, equippedSet: Set<string>): string {
-  if (vehicle.auctionSheet?.airconCode?.trim()) {
-    return vehicle.auctionSheet.airconCode.trim().toUpperCase();
+  const customAc = normalizePlainText(vehicle.auctionSheet?.airconCode);
+  if (customAc) {
+    return customAc.toUpperCase();
   }
   if (equippedSet.has('Double Air Conditioner')) return 'DAC';
   if (equippedSet.has('Air Conditioner')) return 'AC';
@@ -47,7 +52,7 @@ function deriveAirconCode(vehicle: Vehicle, equippedSet: Set<string>): string {
 
 function deriveEquipmentLine(vehicle: Vehicle): string {
   const { equippedSet, customHighlights } = resolveVehicleCarOptions(
-    vehicle.features || []
+    (vehicle.features || []).map((f) => normalizePlainText(f)).filter(Boolean)
   );
   const allNames = [...Array.from(equippedSet), ...customHighlights];
   return allNames.length > 0 ? allNames.join(', ') : 'Power Steering, ABS, Air Bag';
@@ -133,14 +138,16 @@ export function VehicleInformationSheetDocument({
 }: {
   vehicle: Vehicle;
 }) {
-  const { equippedSet } = resolveVehicleCarOptions(vehicle.features || []);
+  const { equippedSet } = resolveVehicleCarOptions(
+    (vehicle.features || []).map((f) => normalizePlainText(f)).filter(Boolean)
+  );
   const sheet = vehicle.auctionSheet || {};
   const modelType = deriveModelType(vehicle);
   const airconCode = deriveAirconCode(vehicle, equippedSet);
   const equipmentText = deriveEquipmentLine(vehicle);
   const commentText =
-    sheet.comments?.trim() ||
-    vehicle.inspectorNote?.trim() ||
+    normalizeMultilinePlainText(sheet.comments) ||
+    normalizeMultilinePlainText(vehicle.inspectorNote) ||
     'Clean Japanese export condition verified at yard.';
   const dimsText =
     sheet.lengthCm || sheet.widthCm || sheet.heightCm
@@ -176,7 +183,7 @@ export function VehicleInformationSheetDocument({
                 Model Name
               </div>
               <div className="flex-1 flex items-center justify-center p-1 font-sans font-bold text-[#DC2626] text-xs sm:text-sm uppercase break-words">
-                {vehicle.make} {vehicle.model}
+                {normalizePlainText(vehicle.make)} {normalizePlainText(vehicle.model)}
               </div>
             </div>
             <div className="col-span-3 border-r border-slate-700 flex flex-col">
@@ -204,7 +211,7 @@ export function VehicleInformationSheetDocument({
                 Grade
               </div>
               <div className="flex-1 flex items-center justify-center p-1.5 font-sans font-bold text-[#DC2626] text-xs sm:text-sm uppercase">
-                {vehicle.trim || 'STANDARD'}
+                {normalizePlainText(vehicle.trim) || 'STANDARD'}
               </div>
             </div>
             <div className="col-span-7 flex flex-col">
@@ -212,7 +219,7 @@ export function VehicleInformationSheetDocument({
                 Chassis Number
               </div>
               <div className="flex-1 flex items-center justify-center p-1.5 font-mono font-bold text-[#DC2626] text-xs sm:text-sm uppercase">
-                {vehicle.chassisCode}
+                {normalizePlainText(vehicle.chassisCode)}
               </div>
             </div>
           </div>
@@ -225,7 +232,7 @@ export function VehicleInformationSheetDocument({
               Condition
             </div>
             <div className="flex-1 flex items-center justify-center py-3 sm:py-0 font-sans font-bold text-[#DC2626] text-xl sm:text-2xl tabular-nums">
-              {vehicle.auctionGrade || '4.5'}
+              {normalizePlainText(vehicle.auctionGrade) || '4.5'}
             </div>
           </div>
           <div className="flex flex-col">
@@ -233,13 +240,13 @@ export function VehicleInformationSheetDocument({
               Exterior
             </div>
             <div className="flex-1 flex items-center justify-center font-sans font-bold text-[#DC2626] text-sm border-b border-slate-700 py-1">
-              {vehicle.exteriorGrade || 'A'}
+              {normalizePlainText(vehicle.exteriorGrade) || 'A'}
             </div>
             <div className="bg-slate-50 border-b border-slate-700 py-0.5 px-1 text-[10px] font-medium text-slate-700">
               Interior
             </div>
             <div className="flex-1 flex items-center justify-center font-sans font-bold text-[#DC2626] text-sm py-1">
-              {vehicle.interiorGrade || 'A'}
+              {normalizePlainText(vehicle.interiorGrade) || 'A'}
             </div>
           </div>
         </div>
@@ -331,7 +338,7 @@ export function VehicleInformationSheetDocument({
                 Body Color
               </div>
               <div className="flex-1 flex items-center justify-center p-1 font-bold text-[#DC2626] uppercase text-[10px] sm:text-xs">
-                {vehicle.color || 'PEARL'}
+                {normalizePlainText(vehicle.color) || 'PEARL'}
               </div>
             </div>
             <div className="col-span-2 border-r border-slate-700 flex flex-col">

@@ -47,6 +47,11 @@ import {
   encodeCanvasCompact,
 } from '../utils/vehicleImageTools';
 import { dedupeVehicles, sanitizeVehicleDocId } from '../utils/vehicleDedupe';
+import {
+  normalizeBodyType,
+  normalizeMultilinePlainText,
+  normalizePlainText,
+} from '../utils/textNormalize';
 
 export interface CloudAdminRecord {
   uid: string;
@@ -289,26 +294,26 @@ function sanitizeVehicleDocPayload(
 
   const payload: Record<string, unknown> = {
     id: safeVehicleId,
-    stockNo: (String(vehicle.stockNo || '').trim() || 'PJV-UNIT').slice(0, 40),
-    make: (String(vehicle.make || '').trim() || 'Japan Export').slice(0, 60),
-    model: (String(vehicle.model || '').trim() || 'Vehicle').slice(0, 80),
-    trim: String(vehicle.trim || '').trim().slice(0, 100),
+    stockNo: (normalizePlainText(vehicle.stockNo) || 'PJV-UNIT').slice(0, 40),
+    make: (normalizePlainText(vehicle.make) || 'Japan Export').slice(0, 60),
+    model: (normalizePlainText(vehicle.model) || 'Vehicle').slice(0, 80),
+    trim: normalizePlainText(vehicle.trim).slice(0, 100),
     year: safeYear,
     month: safeMonth,
-    bodyType: (String(vehicle.bodyType || '').trim() || 'SUV').slice(0, 40),
-    chassisCode: (String(vehicle.chassisCode || '').trim() || 'N/A').slice(0, 60),
+    bodyType: normalizeBodyType(vehicle.bodyType).slice(0, 40),
+    chassisCode: (normalizePlainText(vehicle.chassisCode) || 'N/A').slice(0, 60),
     engineCc: safeEngine,
     fuel: safeFuel,
     transmission: safeTransmission,
     drive: safeDrive,
     steering: safeSteering,
     mileageKm: safeMileage,
-    color: String(vehicle.color || '').trim().slice(0, 60),
+    color: normalizePlainText(vehicle.color).slice(0, 60),
     seats: safeSeats,
     doors: safeDoors,
-    auctionGrade: String(vehicle.auctionGrade || '4.5').trim().slice(0, 16),
-    interiorGrade: String(vehicle.interiorGrade || 'A').trim().slice(0, 16),
-    exteriorGrade: String(vehicle.exteriorGrade || 'A').trim().slice(0, 16),
+    auctionGrade: (normalizePlainText(vehicle.auctionGrade) || '4.5').slice(0, 16),
+    interiorGrade: (normalizePlainText(vehicle.interiorGrade) || 'A').slice(0, 16),
+    exteriorGrade: (normalizePlainText(vehicle.exteriorGrade) || 'A').slice(0, 16),
     yardPort: safeYard,
     fobUsd: safeFob,
     m3Volume: safeM3,
@@ -316,10 +321,10 @@ function sanitizeVehicleDocPayload(
     photoCount: safePhotoCount,
     inspectionAgency: safeAgency,
     features: (vehicle.features || [])
-      .map((f) => String(f).trim().slice(0, 120))
+      .map((f) => normalizePlainText(f).slice(0, 120))
       .filter(Boolean)
       .slice(0, 30),
-    inspectorNote: String(vehicle.inspectorNote || '').trim().slice(0, 2000),
+    inspectorNote: normalizeMultilinePlainText(vehicle.inspectorNote).slice(0, 2000),
     availability: safeAvailability,
     updatedAt: serverTimestamp(),
   };
@@ -327,20 +332,20 @@ function sanitizeVehicleDocPayload(
   if (inlineUrlsOnly.length > 0) {
     payload.galleryImages = inlineUrlsOnly.slice(0, MAX_VEHICLE_GALLERY_PHOTOS);
   }
-  if (vehicle.stockCountry && String(vehicle.stockCountry).trim()) {
-    payload.stockCountry = String(vehicle.stockCountry).trim().slice(0, 60);
+  if (vehicle.stockCountry && normalizePlainText(vehicle.stockCountry)) {
+    payload.stockCountry = normalizePlainText(vehicle.stockCountry).slice(0, 60);
   }
   if (vehicle.stockLocation && ALLOWED_STOCK_LOCATIONS.has(vehicle.stockLocation)) {
     payload.stockLocation = vehicle.stockLocation;
   }
-  if (vehicle.portBalancePort && String(vehicle.portBalancePort).trim()) {
-    payload.portBalancePort = String(vehicle.portBalancePort).trim().slice(0, 80);
+  if (vehicle.portBalancePort && normalizePlainText(vehicle.portBalancePort)) {
+    payload.portBalancePort = normalizePlainText(vehicle.portBalancePort).slice(0, 80);
   }
-  if (vehicle.portArrivalDate && vehicle.portArrivalDate.trim()) {
-    payload.portArrivalDate = String(vehicle.portArrivalDate).trim().slice(0, 40);
+  if (vehicle.portArrivalDate && normalizePlainText(vehicle.portArrivalDate)) {
+    payload.portArrivalDate = normalizePlainText(vehicle.portArrivalDate).slice(0, 40);
   }
-  if (vehicle.vesselName && vehicle.vesselName.trim()) {
-    payload.vesselName = String(vehicle.vesselName).trim().slice(0, 120);
+  if (vehicle.vesselName && normalizePlainText(vehicle.vesselName)) {
+    payload.vesselName = normalizePlainText(vehicle.vesselName).slice(0, 120);
   }
   if (vehicle.trackingStage && ALLOWED_TRACKING_STAGES.has(vehicle.trackingStage)) {
     payload.trackingStage = vehicle.trackingStage;
@@ -368,29 +373,29 @@ function sanitizeVehicleDocPayload(
     const sheetPayload: Record<string, unknown> = {
       enabled: rawSheet.enabled !== false,
     };
-    if (rawSheet.modelType && rawSheet.modelType.trim()) {
-      sheetPayload.modelType = rawSheet.modelType.trim().slice(0, 40);
+    if (rawSheet.modelType && normalizePlainText(rawSheet.modelType)) {
+      sheetPayload.modelType = normalizePlainText(rawSheet.modelType).slice(0, 40);
     }
-    if (rawSheet.colorNo && rawSheet.colorNo.trim()) {
-      sheetPayload.colorNo = rawSheet.colorNo.trim().slice(0, 20);
+    if (rawSheet.colorNo && normalizePlainText(rawSheet.colorNo)) {
+      sheetPayload.colorNo = normalizePlainText(rawSheet.colorNo).slice(0, 20);
     }
-    if (rawSheet.interiorColor && rawSheet.interiorColor.trim()) {
-      sheetPayload.interiorColor = rawSheet.interiorColor.trim().slice(0, 40);
+    if (rawSheet.interiorColor && normalizePlainText(rawSheet.interiorColor)) {
+      sheetPayload.interiorColor = normalizePlainText(rawSheet.interiorColor).slice(0, 40);
     }
-    if (rawSheet.airconCode && rawSheet.airconCode.trim()) {
-      sheetPayload.airconCode = rawSheet.airconCode.trim().slice(0, 20);
+    if (rawSheet.airconCode && normalizePlainText(rawSheet.airconCode)) {
+      sheetPayload.airconCode = normalizePlainText(rawSheet.airconCode).slice(0, 20);
     }
-    if (rawSheet.meterNote && rawSheet.meterNote.trim()) {
-      sheetPayload.meterNote = rawSheet.meterNote.trim().slice(0, 30);
+    if (rawSheet.meterNote && normalizePlainText(rawSheet.meterNote)) {
+      sheetPayload.meterNote = normalizePlainText(rawSheet.meterNote).slice(0, 30);
     }
-    if (rawSheet.history && rawSheet.history.trim()) {
-      sheetPayload.history = rawSheet.history.trim().slice(0, 40);
+    if (rawSheet.history && normalizePlainText(rawSheet.history)) {
+      sheetPayload.history = normalizePlainText(rawSheet.history).slice(0, 40);
     }
-    if (rawSheet.syaken && rawSheet.syaken.trim()) {
-      sheetPayload.syaken = rawSheet.syaken.trim().slice(0, 30);
+    if (rawSheet.syaken && normalizePlainText(rawSheet.syaken)) {
+      sheetPayload.syaken = normalizePlainText(rawSheet.syaken).slice(0, 30);
     }
-    if (rawSheet.recycleFee && rawSheet.recycleFee.trim()) {
-      sheetPayload.recycleFee = rawSheet.recycleFee.trim().slice(0, 30);
+    if (rawSheet.recycleFee && normalizePlainText(rawSheet.recycleFee)) {
+      sheetPayload.recycleFee = normalizePlainText(rawSheet.recycleFee).slice(0, 30);
     }
     if (typeof rawSheet.lengthCm === 'number' && Number.isFinite(rawSheet.lengthCm)) {
       sheetPayload.lengthCm = Math.min(2000, Math.max(0, Math.round(rawSheet.lengthCm)));
@@ -401,8 +406,8 @@ function sanitizeVehicleDocPayload(
     if (typeof rawSheet.heightCm === 'number' && Number.isFinite(rawSheet.heightCm)) {
       sheetPayload.heightCm = Math.min(500, Math.max(0, Math.round(rawSheet.heightCm)));
     }
-    if (rawSheet.comments && rawSheet.comments.trim()) {
-      sheetPayload.comments = rawSheet.comments.trim().slice(0, 1500);
+    if (rawSheet.comments && normalizeMultilinePlainText(rawSheet.comments)) {
+      sheetPayload.comments = normalizeMultilinePlainText(rawSheet.comments).slice(0, 1500);
     }
     if (rawSheet.panelMarks && typeof rawSheet.panelMarks === 'object') {
       const allowedPanels: (keyof AuctionSheetPanelMarks)[] = [
@@ -419,8 +424,8 @@ function sanitizeVehicleDocPayload(
       const sanitizedMarks: Record<string, string> = {};
       for (const panelKey of allowedPanels) {
         const markVal = rawSheet.panelMarks[panelKey];
-        if (typeof markVal === 'string' && markVal.trim()) {
-          sanitizedMarks[panelKey] = markVal.trim().slice(0, 12);
+        if (typeof markVal === 'string' && normalizePlainText(markVal)) {
+          sanitizedMarks[panelKey] = normalizePlainText(markVal).slice(0, 12);
         }
       }
       if (Object.keys(sanitizedMarks).length > 0) {
@@ -433,41 +438,59 @@ function sanitizeVehicleDocPayload(
   return payload;
 }
 
+function normalizeAuctionSheet(rawSheet: unknown): VehicleAuctionSheet | undefined {
+  if (!rawSheet || typeof rawSheet !== 'object') return undefined;
+  const sheet = rawSheet as VehicleAuctionSheet;
+  return {
+    ...sheet,
+    ...(sheet.modelType ? { modelType: normalizePlainText(sheet.modelType) } : {}),
+    ...(sheet.colorNo ? { colorNo: normalizePlainText(sheet.colorNo) } : {}),
+    ...(sheet.interiorColor ? { interiorColor: normalizePlainText(sheet.interiorColor) } : {}),
+    ...(sheet.airconCode ? { airconCode: normalizePlainText(sheet.airconCode) } : {}),
+    ...(sheet.meterNote ? { meterNote: normalizePlainText(sheet.meterNote) } : {}),
+    ...(sheet.history ? { history: normalizePlainText(sheet.history) } : {}),
+    ...(sheet.syaken ? { syaken: normalizePlainText(sheet.syaken) } : {}),
+    ...(sheet.recycleFee ? { recycleFee: normalizePlainText(sheet.recycleFee) } : {}),
+    ...(sheet.comments ? { comments: normalizeMultilinePlainText(sheet.comments) } : {}),
+  };
+}
+
 function docDataToVehicle(raw: Record<string, unknown>, id: string): Vehicle {
+  const auctionSheet = normalizeAuctionSheet(raw.auctionSheet);
   return {
     id,
-    stockNo: String(raw.stockNo || ''),
-    make: String(raw.make || ''),
-    model: String(raw.model || ''),
-    trim: String(raw.trim || ''),
+    stockNo: normalizePlainText(raw.stockNo || ''),
+    make: normalizePlainText(raw.make || ''),
+    model: normalizePlainText(raw.model || ''),
+    trim: normalizePlainText(raw.trim || ''),
     year: Number(raw.year) || 2020,
     month: Number(raw.month) || 1,
-    bodyType: (raw.bodyType as Vehicle['bodyType']) || 'SUV',
-    chassisCode: String(raw.chassisCode || ''),
+    bodyType: normalizeBodyType(raw.bodyType || 'SUV'),
+    chassisCode: normalizePlainText(raw.chassisCode || ''),
     engineCc: Number(raw.engineCc) || 0,
     fuel: (raw.fuel as Vehicle['fuel']) || 'Gasoline',
     transmission: (raw.transmission as Vehicle['transmission']) || 'Automatic',
     drive: (raw.drive as Vehicle['drive']) || '4WD',
     steering: (raw.steering as Vehicle['steering']) || 'RHD',
     mileageKm: Number(raw.mileageKm) || 0,
-    color: String(raw.color || ''),
+    color: normalizePlainText(raw.color || ''),
     seats: Number(raw.seats) || 5,
     doors: Number(raw.doors) || 5,
-    auctionGrade: String(raw.auctionGrade || '4.5'),
-    interiorGrade: String(raw.interiorGrade || 'A'),
-    exteriorGrade: String(raw.exteriorGrade || 'A'),
+    auctionGrade: normalizePlainText(raw.auctionGrade || '4.5') || '4.5',
+    interiorGrade: normalizePlainText(raw.interiorGrade || 'A') || 'A',
+    exteriorGrade: normalizePlainText(raw.exteriorGrade || 'A') || 'A',
     yardPort: (raw.yardPort as Vehicle['yardPort']) || 'Yokohama',
-    ...(raw.stockCountry ? { stockCountry: String(raw.stockCountry) } : {}),
+    ...(raw.stockCountry ? { stockCountry: normalizePlainText(raw.stockCountry) } : {}),
     ...(raw.stockLocation
       ? { stockLocation: raw.stockLocation as Vehicle['stockLocation'] }
       : {}),
     ...(raw.portBalancePort
-      ? { portBalancePort: String(raw.portBalancePort) }
+      ? { portBalancePort: normalizePlainText(raw.portBalancePort) }
       : {}),
     ...(raw.portArrivalDate
-      ? { portArrivalDate: String(raw.portArrivalDate) }
+      ? { portArrivalDate: normalizePlainText(raw.portArrivalDate) }
       : {}),
-    ...(raw.vesselName ? { vesselName: String(raw.vesselName) } : {}),
+    ...(raw.vesselName ? { vesselName: normalizePlainText(raw.vesselName) } : {}),
     ...(raw.trackingStage
       ? { trackingStage: raw.trackingStage as Vehicle['trackingStage'] }
       : {}),
@@ -490,13 +513,13 @@ function docDataToVehicle(raw: Record<string, unknown>, id: string): Vehicle {
     ...(typeof raw.photoCount === 'number' ? { photoCount: raw.photoCount } : {}),
     inspectionAgency:
       (raw.inspectionAgency as Vehicle['inspectionAgency']) || 'JEVIC',
-    features: Array.isArray(raw.features) ? raw.features.map(String) : [],
-    inspectorNote: String(raw.inspectorNote || ''),
+    features: Array.isArray(raw.features)
+      ? raw.features.map((f) => normalizePlainText(f)).filter(Boolean)
+      : [],
+    inspectorNote: normalizeMultilinePlainText(raw.inspectorNote || ''),
     availability:
       (raw.availability as Vehicle['availability']) || 'Ready to Ship',
-    ...(raw.auctionSheet && typeof raw.auctionSheet === 'object'
-      ? { auctionSheet: raw.auctionSheet as VehicleAuctionSheet }
-      : {}),
+    ...(auctionSheet ? { auctionSheet } : {}),
   };
 }
 

@@ -24,6 +24,69 @@ import type {
   CloudMediaSettings,
   StaffInviteRecord,
 } from './firebaseStore';
+import {
+  normalizeBodyType,
+  normalizeMultilinePlainText,
+  normalizePlainText,
+} from '../utils/textNormalize';
+
+function normalizeVehicleRecord(v: Vehicle): Vehicle {
+  return {
+    ...v,
+    stockNo: normalizePlainText(v.stockNo),
+    make: normalizePlainText(v.make),
+    model: normalizePlainText(v.model),
+    trim: normalizePlainText(v.trim),
+    bodyType: normalizeBodyType(v.bodyType),
+    chassisCode: normalizePlainText(v.chassisCode),
+    color: normalizePlainText(v.color),
+    auctionGrade: normalizePlainText(v.auctionGrade) || '4.5',
+    interiorGrade: normalizePlainText(v.interiorGrade) || 'A',
+    exteriorGrade: normalizePlainText(v.exteriorGrade) || 'A',
+    ...(v.stockCountry ? { stockCountry: normalizePlainText(v.stockCountry) } : {}),
+    ...(v.portBalancePort ? { portBalancePort: normalizePlainText(v.portBalancePort) } : {}),
+    ...(v.portArrivalDate ? { portArrivalDate: normalizePlainText(v.portArrivalDate) } : {}),
+    ...(v.vesselName ? { vesselName: normalizePlainText(v.vesselName) } : {}),
+    features: Array.isArray(v.features)
+      ? v.features.map((f) => normalizePlainText(f)).filter(Boolean)
+      : [],
+    inspectorNote: normalizeMultilinePlainText(v.inspectorNote),
+    ...(v.auctionSheet
+      ? {
+          auctionSheet: {
+            ...v.auctionSheet,
+            ...(v.auctionSheet.modelType
+              ? { modelType: normalizePlainText(v.auctionSheet.modelType) }
+              : {}),
+            ...(v.auctionSheet.colorNo
+              ? { colorNo: normalizePlainText(v.auctionSheet.colorNo) }
+              : {}),
+            ...(v.auctionSheet.interiorColor
+              ? { interiorColor: normalizePlainText(v.auctionSheet.interiorColor) }
+              : {}),
+            ...(v.auctionSheet.airconCode
+              ? { airconCode: normalizePlainText(v.auctionSheet.airconCode) }
+              : {}),
+            ...(v.auctionSheet.meterNote
+              ? { meterNote: normalizePlainText(v.auctionSheet.meterNote) }
+              : {}),
+            ...(v.auctionSheet.history
+              ? { history: normalizePlainText(v.auctionSheet.history) }
+              : {}),
+            ...(v.auctionSheet.syaken
+              ? { syaken: normalizePlainText(v.auctionSheet.syaken) }
+              : {}),
+            ...(v.auctionSheet.recycleFee
+              ? { recycleFee: normalizePlainText(v.auctionSheet.recycleFee) }
+              : {}),
+            ...(v.auctionSheet.comments
+              ? { comments: normalizeMultilinePlainText(v.auctionSheet.comments) }
+              : {}),
+          },
+        }
+      : {}),
+  };
+}
 
 let postgresActiveFlag = false;
 
@@ -99,7 +162,7 @@ export async function pgClientFetchInventory(): Promise<{
   return {
     initialized: Boolean(data.initialized),
     updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : Date.now(),
-    vehicles: Array.isArray(data.vehicles) ? data.vehicles : [],
+    vehicles: Array.isArray(data.vehicles) ? data.vehicles.map(normalizeVehicleRecord) : [],
   };
 }
 
@@ -113,9 +176,10 @@ export async function pgClientFetchVehiclePhotos(vehicleId: string): Promise<str
 }
 
 export async function pgClientSaveVehicle(
-  vehicle: Vehicle,
+  rawVehicle: Vehicle,
   options?: { metadataOnly?: boolean }
 ): Promise<Vehicle> {
+  const vehicle = normalizeVehicleRecord(rawVehicle);
   const headers = {
     'Content-Type': 'application/json',
     ...(await getBearerHeaders()),
@@ -128,7 +192,7 @@ export async function pgClientSaveVehicle(
       body: JSON.stringify({ vehicle, metadataOnly: true }),
     });
     const data = await parseJsonResponse<{ vehicle: Vehicle }>(res);
-    return data.vehicle;
+    return normalizeVehicleRecord(data.vehicle);
   }
 
   const fullGallery = (
@@ -159,7 +223,7 @@ export async function pgClientSaveVehicle(
       }),
     });
     const data = await parseJsonResponse<{ vehicle: Vehicle }>(res);
-    return data.vehicle;
+    return normalizeVehicleRecord(data.vehicle);
   }
 
   // Stage metadata without wiping existing gallery, then stream small <= 950KB chunks and commit atomically

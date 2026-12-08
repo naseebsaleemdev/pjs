@@ -2,6 +2,7 @@ import { Calendar, Check, Edit3, GitCompareArrows, MessageSquare, Plus } from 'l
 import { calculateVehicleCif } from '../data/ports';
 import { DestinationPort, ShippingMethod, Vehicle } from '../types/vehicle';
 import { getPortArrivalSummary } from '../utils/portSchedule';
+import { normalizePlainText } from '../utils/textNormalize';
 import { PortPickupTracker } from './PortPickupTracker';
 import { VehicleImageCarousel } from './VehicleImageCarousel';
 
@@ -39,6 +40,12 @@ export function VehicleCard({
   const cif = calculateVehicleCif(vehicle, selectedPort, shippingMethod, includeInsurance);
   const photoCount = Math.max(vehicle.galleryImages?.length || 0, vehicle.photoCount || 0) || 1;
   const arrivalInfo = getPortArrivalSummary(vehicle);
+  const cleanStockNo = normalizePlainText(vehicle.stockNo);
+  const cleanMake = normalizePlainText(vehicle.make);
+  const cleanModel = normalizePlainText(vehicle.model);
+  const cleanTrim = normalizePlainText(vehicle.trim);
+  const cleanChassis = normalizePlainText(vehicle.chassisCode);
+  const cleanGrade = normalizePlainText(vehicle.auctionGrade) || '4.5';
 
   return (
     <article className="group bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col hover:-translate-y-0.5 hover:shadow-md transition-all duration-200">
@@ -58,11 +65,11 @@ export function VehicleCard({
           {/* Stock Ref & Yard Metadata (Unboxed) */}
           <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-slate-500">
             <span className="tabular-nums">
-              {vehicle.stockNo} · {vehicle.yardPort}
+              {cleanStockNo} · {vehicle.yardPort}
               {photoCount > 1 ? ` · ${photoCount} photos` : ''}
             </span>
             <span className="font-semibold text-slate-700 tabular-nums">
-              Grade {vehicle.auctionGrade}
+              Grade {cleanGrade}
             </span>
           </div>
 
@@ -73,10 +80,10 @@ export function VehicleCard({
               onClick={() => onInspect(vehicle)}
               className="text-left hover:text-[#B91C1C] transition-colors cursor-pointer"
             >
-              {vehicle.year} {vehicle.make} {vehicle.model}
+              {vehicle.year} {cleanMake} {cleanModel}
             </button>
           </h3>
-          <p className="text-xs text-slate-600 truncate">{vehicle.trim}</p>
+          <p className="text-xs text-slate-600 truncate">{cleanTrim}</p>
 
           {/* Compact Export Spec Table */}
           <dl className="mt-3 grid grid-cols-3 gap-x-2 gap-y-1.5 py-2.5 border-y border-slate-100 text-[11px]">
@@ -109,7 +116,7 @@ export function VehicleCard({
             <div>
               <dt className="text-slate-400">Chassis</dt>
               <dd className="font-mono font-medium text-slate-800 truncate">
-                {vehicle.chassisCode.split('-')[0]}
+                {cleanChassis.split('-')[0]}
               </dd>
             </div>
           </dl>

@@ -22,6 +22,7 @@ import {
   Vehicle,
 } from '../types/vehicle';
 import { getPortArrivalSummary } from '../utils/portSchedule';
+import { normalizeBodyType, normalizePlainText } from '../utils/textNormalize';
 import { useNormalizedVehicleImage } from '../utils/vehicleImageTools';
 import { PortPickupTracker } from './PortPickupTracker';
 import { VehicleWatermark } from './VehicleWatermark';
@@ -357,7 +358,15 @@ export function VehicleRowCard({
         ? 'AT'
         : vehicle.transmission;
 
-  const modelCodeShort = vehicle.chassisCode.split('-')[0] || vehicle.chassisCode;
+  const cleanMake = normalizePlainText(vehicle.make);
+  const cleanModel = normalizePlainText(vehicle.model);
+  const cleanTrim = normalizePlainText(vehicle.trim);
+  const cleanStockNo = normalizePlainText(vehicle.stockNo);
+  const cleanChassis = normalizePlainText(vehicle.chassisCode);
+  const cleanColor = normalizePlainText(vehicle.color);
+  const cleanBodyType = normalizeBodyType(vehicle.bodyType);
+  const cleanAuctionGrade = normalizePlainText(vehicle.auctionGrade) || '4.5';
+  const modelCodeShort = cleanChassis.split('-')[0] || cleanChassis;
 
   const totalPriceUsd =
     isPortBalance && vehicle.depositUsd && vehicle.portBalanceUsd
@@ -406,7 +415,7 @@ export function VehicleRowCard({
               <>
                 <img
                   src={activeUrl}
-                  alt={`${vehicle.year} ${vehicle.make} ${vehicle.model} ${vehicle.trim}`}
+                  alt={`${vehicle.year} ${cleanMake} ${cleanModel} ${cleanTrim}`}
                   referrerPolicy="no-referrer"
                   onError={() =>
                     setImgErrorMap((prev) => ({ ...prev, [safeIndex]: true }))
@@ -419,10 +428,10 @@ export function VehicleRowCard({
               <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200 text-slate-500 p-4 text-center">
                 <Car className="w-9 h-9 mb-2 text-slate-400" aria-hidden="true" />
                 <span className="font-display text-sm font-semibold text-slate-700">
-                  {vehicle.make} {vehicle.model}
+                  {cleanMake} {cleanModel}
                 </span>
                 <span className="font-mono text-xs text-slate-500 mt-0.5">
-                  {vehicle.stockNo}
+                  {cleanStockNo}
                 </span>
               </div>
             )}
@@ -567,7 +576,7 @@ export function VehicleRowCard({
               onClick={() => onInspect(vehicle)}
               className="text-left hover:text-[#D91B24] hover:underline underline-offset-2 transition-colors cursor-pointer uppercase"
             >
-              {vehicle.year} {vehicle.make} {vehicle.model} {vehicle.trim}
+              {vehicle.year} {cleanMake} {cleanModel} {cleanTrim}
             </button>
           </h3>
 
@@ -612,7 +621,7 @@ export function VehicleRowCard({
                 <ModelCodeIcon />
                 <div className="min-w-0">
                   <dd
-                    title={vehicle.chassisCode}
+                    title={cleanChassis}
                     className="text-[12px] font-bold text-slate-900 truncate leading-tight"
                   >
                     {modelCodeShort}
@@ -714,7 +723,7 @@ export function VehicleRowCard({
                 <EngineCodeIcon />
                 <div className="min-w-0">
                   <dd className="text-[12px] font-bold text-slate-900 truncate leading-tight">
-                    Grade {vehicle.auctionGrade}
+                    Grade {cleanAuctionGrade}
                   </dd>
                   <dt className="text-[10.5px] text-slate-400 leading-tight mt-0.5 truncate">
                     Auction Grade
@@ -736,12 +745,12 @@ export function VehicleRowCard({
             </div>
             <div className="flex items-baseline gap-2">
               <dt className="w-24 shrink-0 text-slate-500">Body Type:</dt>
-              <dd className="font-bold text-slate-900">{vehicle.bodyType}</dd>
+              <dd className="font-bold text-slate-900">{cleanBodyType}</dd>
             </div>
             <div className="flex items-baseline gap-2">
               <dt className="w-24 shrink-0 text-slate-500">Stock Id:</dt>
               <dd className="font-bold text-slate-900 tabular-nums">
-                {vehicle.stockNo}
+                {cleanStockNo}
               </dd>
             </div>
           </div>
@@ -756,7 +765,7 @@ export function VehicleRowCard({
             <div className="flex items-baseline gap-2">
               <dt className="w-28 shrink-0 text-slate-500">Body color:</dt>
               <dd className="font-bold text-slate-900 uppercase truncate">
-                {vehicle.color}
+                {cleanColor}
               </dd>
             </div>
             <div className="flex items-start gap-2">

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type FormEvent } from 'react';
 import {
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -115,6 +115,42 @@ import {
   legacyMarkdownToHtml,
   sanitizeRichHtml,
 } from '../utils/richHtml';
+import {
+  AUCTION_GRADE_OPTIONS,
+  CONDITION_SUBGRADE_OPTIONS,
+  normalizeBodyType,
+  normalizeMultilinePlainText,
+  normalizePlainText,
+} from '../utils/textNormalize';
+
+function handleCleanPaste(
+  e: ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>,
+  applyValue: (nextVal: string) => void,
+  options?: { multiline?: boolean; uppercase?: boolean }
+): void {
+  const pastedRaw = e.clipboardData?.getData('text/plain');
+  if (typeof pastedRaw !== 'string') return;
+  const cleaned = options?.multiline
+    ? normalizeMultilinePlainText(pastedRaw)
+    : normalizePlainText(pastedRaw);
+  const formatted = options?.uppercase ? cleaned.toUpperCase() : cleaned;
+  if (formatted !== pastedRaw) {
+    e.preventDefault();
+    const el = e.currentTarget;
+    const start = el.selectionStart ?? el.value.length;
+    const end = el.selectionEnd ?? el.value.length;
+    const nextVal = el.value.slice(0, start) + formatted + el.value.slice(end);
+    applyValue(nextVal);
+    requestAnimationFrame(() => {
+      const caret = start + formatted.length;
+      try {
+        el.setSelectionRange(caret, caret);
+      } catch {
+        // Ignore on unsupported input types
+      }
+    });
+  }
+}
 
 interface AdminPortalPageProps {
   initialTab?:
@@ -1353,32 +1389,32 @@ export function AdminPortalPage({
   const startEditVehicle = (v: Vehicle) => {
     syncCarBaselineRef.current = true;
     setEditingVehicleId(v.id);
-    setMake(v.make);
-    setModel(v.model);
-    setTrim(v.trim || '');
-    setStockNo(v.stockNo);
+    setMake(normalizePlainText(v.make));
+    setModel(normalizePlainText(v.model));
+    setTrim(normalizePlainText(v.trim || ''));
+    setStockNo(normalizePlainText(v.stockNo));
     setYear(v.year);
-    setBodyType(v.bodyType);
-    setChassisCode(v.chassisCode);
+    setBodyType(normalizeBodyType(v.bodyType));
+    setChassisCode(normalizePlainText(v.chassisCode));
     setEngineCc(v.engineCc);
     setFuel(v.fuel);
     setTransmission(v.transmission);
     setDrive(v.drive);
     setSteering(v.steering);
     setMileageKm(v.mileageKm);
-    setColor(v.color || 'Pearl White');
+    setColor(normalizePlainText(v.color) || 'Pearl White');
     setSeats(v.seats);
     setDoors(v.doors);
-    setAuctionGrade(v.auctionGrade);
-    setExteriorGrade(v.exteriorGrade);
-    setInteriorGrade(v.interiorGrade);
+    setAuctionGrade(normalizePlainText(v.auctionGrade) || '4.5');
+    setExteriorGrade(normalizePlainText(v.exteriorGrade) || 'A');
+    setInteriorGrade(normalizePlainText(v.interiorGrade) || 'A');
     setYardPort(v.yardPort);
     setFobUsd(v.fobUsd);
     setStockLocation(v.stockLocation || (v.availability === 'Port Balance' ? 'Port Balance (At Port)' : 'Japan Yard'));
     setYardAvailability(v.availability === 'Ready to Ship' ? 'Ready to Ship' : 'New Arrival');
-    setPortBalancePort(v.portBalancePort || 'Mombasa');
-    setPortArrivalDate(v.portArrivalDate || '');
-    setVesselName(v.vesselName || '');
+    setPortBalancePort(normalizePlainText(v.portBalancePort) || 'Mombasa');
+    setPortArrivalDate(normalizePlainText(v.portArrivalDate || ''));
+    setVesselName(normalizePlainText(v.vesselName || ''));
     setTrackingStage(
       v.trackingStage ||
         (v.stockLocation === 'Port Balance (At Port)' ? 'At Port' : 'In Transit')
@@ -1386,22 +1422,24 @@ export function AdminPortalPage({
     setPortShippingMethod(v.portShippingMethod || 'Ro-Ro Vessel');
     setDepositUsd(v.depositUsd || 5000);
     setPortBalanceUsd(v.portBalanceUsd || 18500);
-    setFeaturesText(v.features.join(', '));
-    setInspectorNote(v.inspectorNote);
+    setFeaturesText(
+      v.features.map((f) => normalizePlainText(f)).filter(Boolean).join(', ')
+    );
+    setInspectorNote(normalizeMultilinePlainText(v.inspectorNote));
     const s = v.auctionSheet || {};
     setSheetEnabled(s.enabled !== false);
-    setSheetModelType(s.modelType || '');
-    setSheetColorNo(s.colorNo || '');
-    setSheetInteriorColor(s.interiorColor || 'Black');
-    setSheetAirconCode(s.airconCode || 'AAC');
-    setSheetMeterNote(s.meterNote || 'OK');
-    setSheetHistory(s.history || 'Private');
-    setSheetSyaken(s.syaken || '');
-    setSheetRecycleFee(s.recycleFee || '');
+    setSheetModelType(normalizePlainText(s.modelType || ''));
+    setSheetColorNo(normalizePlainText(s.colorNo || ''));
+    setSheetInteriorColor(normalizePlainText(s.interiorColor) || 'Black');
+    setSheetAirconCode(normalizePlainText(s.airconCode) || 'AAC');
+    setSheetMeterNote(normalizePlainText(s.meterNote) || 'OK');
+    setSheetHistory(normalizePlainText(s.history) || 'Private');
+    setSheetSyaken(normalizePlainText(s.syaken || ''));
+    setSheetRecycleFee(normalizePlainText(s.recycleFee || ''));
     setSheetLengthCm(typeof s.lengthCm === 'number' && s.lengthCm > 0 ? String(s.lengthCm) : '');
     setSheetWidthCm(typeof s.widthCm === 'number' && s.widthCm > 0 ? String(s.widthCm) : '');
     setSheetHeightCm(typeof s.heightCm === 'number' && s.heightCm > 0 ? String(s.heightCm) : '');
-    setSheetComments(s.comments || '');
+    setSheetComments(normalizeMultilinePlainText(s.comments || ''));
     setSheetPanelMarks(s.panelMarks || {});
     setShowSheetLivePreview(false);
     const initialPhotos =
@@ -1723,7 +1761,7 @@ export function AdminPortalPage({
         'rightRear',
       ] as (keyof AuctionSheetPanelMarks)[]
     ).forEach((key) => {
-      const val = sheetPanelMarks[key]?.trim();
+      const val = normalizePlainText(sheetPanelMarks[key]);
       if (val) {
         cleanPanelMarks[key] = val.toUpperCase().slice(0, 12);
       }
@@ -1733,57 +1771,82 @@ export function AdminPortalPage({
     const parsedWid = Number(sheetWidthCm);
     const parsedHei = Number(sheetHeightCm);
 
+    const cleanModelType = normalizePlainText(sheetModelType).toUpperCase();
+    const cleanColorNo = normalizePlainText(sheetColorNo).toUpperCase();
+    const cleanInteriorColor = normalizePlainText(sheetInteriorColor);
+    const cleanAirconCode = normalizePlainText(sheetAirconCode);
+    const cleanMeterNote = normalizePlainText(sheetMeterNote);
+    const cleanHistory = normalizePlainText(sheetHistory);
+    const cleanSyaken = normalizePlainText(sheetSyaken);
+    const cleanRecycleFee = normalizePlainText(sheetRecycleFee);
+    const cleanSheetComments = normalizeMultilinePlainText(sheetComments);
+
     const builtAuctionSheet: VehicleAuctionSheet = {
       enabled: sheetEnabled,
-      ...(sheetModelType.trim() ? { modelType: sheetModelType.trim().toUpperCase() } : {}),
-      ...(sheetColorNo.trim() ? { colorNo: sheetColorNo.trim().toUpperCase() } : {}),
-      ...(sheetInteriorColor.trim() ? { interiorColor: sheetInteriorColor.trim() } : {}),
-      ...(sheetAirconCode.trim() ? { airconCode: sheetAirconCode.trim() } : {}),
-      ...(sheetMeterNote.trim() ? { meterNote: sheetMeterNote.trim() } : {}),
-      ...(sheetHistory.trim() ? { history: sheetHistory.trim() } : {}),
-      ...(sheetSyaken.trim() ? { syaken: sheetSyaken.trim() } : {}),
-      ...(sheetRecycleFee.trim() ? { recycleFee: sheetRecycleFee.trim() } : {}),
+      ...(cleanModelType ? { modelType: cleanModelType } : {}),
+      ...(cleanColorNo ? { colorNo: cleanColorNo } : {}),
+      ...(cleanInteriorColor ? { interiorColor: cleanInteriorColor } : {}),
+      ...(cleanAirconCode ? { airconCode: cleanAirconCode } : {}),
+      ...(cleanMeterNote ? { meterNote: cleanMeterNote } : {}),
+      ...(cleanHistory ? { history: cleanHistory } : {}),
+      ...(cleanSyaken ? { syaken: cleanSyaken } : {}),
+      ...(cleanRecycleFee ? { recycleFee: cleanRecycleFee } : {}),
       ...(Number.isFinite(parsedLen) && parsedLen > 0 ? { lengthCm: Math.round(parsedLen) } : {}),
       ...(Number.isFinite(parsedWid) && parsedWid > 0 ? { widthCm: Math.round(parsedWid) } : {}),
       ...(Number.isFinite(parsedHei) && parsedHei > 0 ? { heightCm: Math.round(parsedHei) } : {}),
-      ...(sheetComments.trim() ? { comments: sheetComments.trim() } : {}),
+      ...(cleanSheetComments ? { comments: cleanSheetComments } : {}),
       ...(Object.keys(cleanPanelMarks).length > 0 ? { panelMarks: cleanPanelMarks } : {}),
     };
+
+    const cleanMake = normalizePlainText(make);
+    const cleanModel = normalizePlainText(model);
+    const cleanTrim = normalizePlainText(trim);
+    const cleanStockNo = normalizePlainText(stockNo) || getNextUniqueStockNo(vehicles);
+    const cleanChassisCode = normalizePlainText(chassisCode).toUpperCase();
+    const cleanColor = normalizePlainText(color) || 'Pearl White';
+    const cleanPortBalancePort = normalizePlainText(portBalancePort) || 'Mombasa';
+    const cleanPortArrivalDate = normalizePlainText(portArrivalDate);
+    const cleanVesselName = normalizePlainText(vesselName);
+    const cleanFeatures = featuresText
+      .split(',')
+      .map((f) => normalizePlainText(f))
+      .filter(Boolean);
+    const cleanInspectorNote = normalizeMultilinePlainText(inspectorNote);
 
     const vehiclePayload: Vehicle = {
       id: sanitizeVehicleDocId(
         editingVehicleId ||
-          `pjv-${make.toLowerCase().replace(/[^a-z0-9]/g, '')}-${Date.now()}`
+          `pjv-${cleanMake.toLowerCase().replace(/[^a-z0-9]/g, '')}-${Date.now()}`
       ),
-      stockNo: stockNo.trim() || getNextUniqueStockNo(vehicles),
-      make: make.trim(),
-      model: model.trim(),
-      trim: trim.trim(),
+      stockNo: cleanStockNo,
+      make: cleanMake,
+      model: cleanModel,
+      trim: cleanTrim,
       year: Number(year),
       month: existingEditingVehicle?.month ?? 1,
-      bodyType,
-      chassisCode: chassisCode.trim().toUpperCase(),
+      bodyType: normalizeBodyType(bodyType),
+      chassisCode: cleanChassisCode,
       engineCc: Number(engineCc),
       fuel,
       transmission,
       drive,
       steering,
       mileageKm: Number(mileageKm),
-      color: color.trim() || 'Pearl White',
+      color: cleanColor,
       seats: Number(seats),
       doors: Number(doors),
-      auctionGrade,
-      exteriorGrade,
-      interiorGrade,
+      auctionGrade: normalizePlainText(auctionGrade) || '4.5',
+      exteriorGrade: normalizePlainText(exteriorGrade) || 'A',
+      interiorGrade: normalizePlainText(interiorGrade) || 'A',
       yardPort,
       stockLocation,
       ...(stockLocation !== 'Japan Yard'
         ? {
-            portBalancePort: portBalancePort.trim() || 'Mombasa',
-            ...(portArrivalDate.trim()
-              ? { portArrivalDate: portArrivalDate.trim() }
+            portBalancePort: cleanPortBalancePort,
+            ...(cleanPortArrivalDate
+              ? { portArrivalDate: cleanPortArrivalDate }
               : {}),
-            ...(vesselName.trim() ? { vesselName: vesselName.trim() } : {}),
+            ...(cleanVesselName ? { vesselName: cleanVesselName } : {}),
             trackingStage,
             portShippingMethod,
             depositUsd: Number(depositUsd),
@@ -1796,11 +1859,8 @@ export function AdminPortalPage({
       galleryImages: finalGallery,
       photoCount: finalGallery.length,
       inspectionAgency: existingEditingVehicle?.inspectionAgency ?? 'JEVIC',
-      features: featuresText
-        .split(',')
-        .map((f) => f.trim())
-        .filter(Boolean),
-      inspectorNote: inspectorNote.trim(),
+      features: cleanFeatures,
+      inspectorNote: cleanInspectorNote,
       availability: stockLocation === 'Japan Yard' ? yardAvailability : 'Port Balance',
       auctionSheet: builtAuctionSheet,
     };
@@ -2778,6 +2838,7 @@ export function AdminPortalPage({
                     required
                     value={make}
                     onChange={(e) => setMake(e.target.value)}
+                    onPaste={(e) => handleCleanPaste(e, setMake)}
                     placeholder="Toyota"
                     className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg"
                   />
@@ -2793,6 +2854,7 @@ export function AdminPortalPage({
                     required
                     value={model}
                     onChange={(e) => setModel(e.target.value)}
+                    onPaste={(e) => handleCleanPaste(e, setModel)}
                     placeholder="e.g. RAV4 Adventure"
                     className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg"
                   />
@@ -2807,6 +2869,7 @@ export function AdminPortalPage({
                     type="text"
                     value={stockNo}
                     onChange={(e) => setStockNo(e.target.value)}
+                    onPaste={(e) => handleCleanPaste(e, setStockNo)}
                     className="w-full px-3 py-2 text-sm font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
                   />
                 </div>
@@ -2821,6 +2884,7 @@ export function AdminPortalPage({
                     required
                     value={chassisCode}
                     onChange={(e) => setChassisCode(e.target.value)}
+                    onPaste={(e) => handleCleanPaste(e, setChassisCode, { uppercase: true })}
                     placeholder="e.g. AXAH54-0192831"
                     className="w-full px-3 py-2 text-sm font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
                   />
@@ -2834,7 +2898,7 @@ export function AdminPortalPage({
                     id="add-body"
                     value={bodyType}
                     onChange={(e) =>
-                      setBodyType(e.target.value as Exclude<BodyType, 'All'>)
+                      setBodyType(normalizeBodyType(e.target.value))
                     }
                     className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg"
                   >
@@ -2845,9 +2909,7 @@ export function AdminPortalPage({
                     <option value="Van / Mini Van">Van / Mini Van</option>
                     <option value="Van">Van</option>
                     <option value="Mini Van">Mini Van</option>
-                    <option value="Pickup">Pickup</option>
-                    <option value="Pick up">Pick up</option>
-                    <option value="Truck">Truck</option>
+                    <option value="Pickup Truck">Pickup Truck</option>
                     <option value="Bus">Bus</option>
                     <option value="Mini Bus">Mini Bus</option>
                     <option value="Coupe">Coupe</option>
@@ -3020,10 +3082,15 @@ export function AdminPortalPage({
                     onChange={(e) => setAuctionGrade(e.target.value)}
                     className="w-full px-3 py-2 text-sm font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
                   >
-                    <option value="5.0">5.0</option>
-                    <option value="4.5">4.5</option>
-                    <option value="4.0">4.0</option>
-                    <option value="3.5">3.5</option>
+                    {AUCTION_GRADE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                    {auctionGrade &&
+                      !AUCTION_GRADE_OPTIONS.some((opt) => opt.value === auctionGrade) && (
+                        <option value={auctionGrade}>{auctionGrade}</option>
+                      )}
                   </select>
                 </div>
 
@@ -3036,6 +3103,7 @@ export function AdminPortalPage({
                     type="text"
                     value={color}
                     onChange={(e) => setColor(e.target.value)}
+                    onPaste={(e) => handleCleanPaste(e, setColor)}
                     placeholder="e.g. Pearl White, Black (202), Wine Red"
                     className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg focus:outline-none focus:border-[#B91C1C]"
                   />
@@ -3046,25 +3114,41 @@ export function AdminPortalPage({
                     <label htmlFor="add-ext" className="block text-[11px] font-semibold text-slate-700 mb-1">
                       Ext
                     </label>
-                    <input
+                    <select
                       id="add-ext"
-                      type="text"
                       value={exteriorGrade}
                       onChange={(e) => setExteriorGrade(e.target.value)}
                       className="w-full px-2 py-2 text-sm font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
-                    />
+                    >
+                      {CONDITION_SUBGRADE_OPTIONS.map((g) => (
+                        <option key={g} value={g}>
+                          {g}
+                        </option>
+                      ))}
+                      {exteriorGrade && !CONDITION_SUBGRADE_OPTIONS.includes(exteriorGrade) && (
+                        <option value={exteriorGrade}>{exteriorGrade}</option>
+                      )}
+                    </select>
                   </div>
                   <div>
                     <label htmlFor="add-int" className="block text-[11px] font-semibold text-slate-700 mb-1">
                       Int
                     </label>
-                    <input
+                    <select
                       id="add-int"
-                      type="text"
                       value={interiorGrade}
                       onChange={(e) => setInteriorGrade(e.target.value)}
                       className="w-full px-2 py-2 text-sm font-mono bg-[#F8F9FA] border border-slate-300 rounded-lg"
-                    />
+                    >
+                      {CONDITION_SUBGRADE_OPTIONS.map((g) => (
+                        <option key={g} value={g}>
+                          {g}
+                        </option>
+                      ))}
+                      {interiorGrade && !CONDITION_SUBGRADE_OPTIONS.includes(interiorGrade) && (
+                        <option value={interiorGrade}>{interiorGrade}</option>
+                      )}
+                    </select>
                   </div>
                   <div>
                     <label htmlFor="add-seats" className="block text-[11px] font-semibold text-slate-700 mb-1">
@@ -3171,6 +3255,7 @@ export function AdminPortalPage({
                             list="admin-port-suggestions"
                             value={portBalancePort}
                             onChange={(e) => setPortBalancePort(e.target.value)}
+                            onPaste={(e) => handleCleanPaste(e, setPortBalancePort)}
                             placeholder="e.g. Kingston / Mombasa"
                             className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
                           />
@@ -3223,6 +3308,7 @@ export function AdminPortalPage({
                             type="text"
                             value={vesselName}
                             onChange={(e) => setVesselName(e.target.value)}
+                            onPaste={(e) => handleCleanPaste(e, setVesselName)}
                             placeholder="e.g. MV Glovis Supreme"
                             className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
                           />
@@ -3573,6 +3659,7 @@ export function AdminPortalPage({
                             type="text"
                             value={featuresText}
                             onChange={(e) => setFeaturesText(e.target.value)}
+                            onPaste={(e) => handleCleanPaste(e, setFeaturesText)}
                             placeholder="Air Conditioner, Power Steering, Push Start, Alloy Wheels..."
                             className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
                           />
@@ -3591,6 +3678,7 @@ export function AdminPortalPage({
                     rows={2}
                     value={inspectorNote}
                     onChange={(e) => setInspectorNote(e.target.value)}
+                    onPaste={(e) => handleCleanPaste(e, setInspectorNote, { multiline: true })}
                     className="w-full px-3 py-2 text-sm bg-[#F8F9FA] border border-slate-300 rounded-lg"
                   />
                 </div>
@@ -3639,6 +3727,7 @@ export function AdminPortalPage({
                             type="text"
                             value={trim}
                             onChange={(e) => setTrim(e.target.value)}
+                            onPaste={(e) => handleCleanPaste(e, setTrim)}
                             placeholder="e.g. HYBRID EX / TX-L"
                             className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
                           />
@@ -3652,6 +3741,7 @@ export function AdminPortalPage({
                             type="text"
                             value={sheetModelType}
                             onChange={(e) => setSheetModelType(e.target.value)}
+                            onPaste={(e) => handleCleanPaste(e, setSheetModelType, { uppercase: true })}
                             placeholder="Auto from chassis (e.g. NKE165G)"
                             className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
                           />
@@ -3665,6 +3755,7 @@ export function AdminPortalPage({
                             type="text"
                             value={sheetColorNo}
                             onChange={(e) => setSheetColorNo(e.target.value)}
+                            onPaste={(e) => handleCleanPaste(e, setSheetColorNo, { uppercase: true })}
                             placeholder="e.g. 070 / 1F7"
                             className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
                           />
@@ -3678,6 +3769,7 @@ export function AdminPortalPage({
                             type="text"
                             value={sheetInteriorColor}
                             onChange={(e) => setSheetInteriorColor(e.target.value)}
+                            onPaste={(e) => handleCleanPaste(e, setSheetInteriorColor)}
                             placeholder="e.g. Black / Beige"
                             className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
                           />
@@ -3791,6 +3883,7 @@ export function AdminPortalPage({
                             rows={2}
                             value={sheetComments}
                             onChange={(e) => setSheetComments(e.target.value)}
+                            onPaste={(e) => handleCleanPaste(e, setSheetComments, { multiline: true })}
                             placeholder="e.g. Clean non-smoker cabin, genuine mileage verified, minor A1 scuff on front bumper."
                             className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
                           />
