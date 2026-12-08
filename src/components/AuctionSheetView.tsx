@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Languages, Printer, X } from 'lucide-react';
+import { Languages, X } from 'lucide-react';
 import { resolveVehicleCarOptions } from '../data/carOptions';
 import { AuctionSheetPanelMarks, Vehicle } from '../types/vehicle';
 import { normalizeMultilinePlainText, normalizePlainText } from '../utils/textNormalize';
@@ -854,19 +854,15 @@ export function VehicleInformationSheetDocument({
 
 export function AuctionSheetThumbnail({
   vehicle,
-  onClick,
 }: {
   vehicle: Vehicle;
-  onClick: () => void;
 }) {
   const sheet = vehicle.auctionSheet;
 
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group inline-flex flex-col items-center border border-slate-300 hover:border-[#B91C1C] rounded-md bg-white p-1.5 shadow-xs transition-colors cursor-pointer text-left w-28"
-      title="Click to open full Vehicle Information Sheet (English / 日本語)"
+    <div
+      className="inline-flex flex-col items-center border border-slate-300 rounded-md bg-white p-1.5 shadow-xs text-left w-28 select-none"
+      aria-label="Auction sheet preview"
     >
       <div className="w-full border border-slate-600 text-[5px] leading-none text-slate-800">
         <div className="grid grid-cols-4 border-b border-slate-600">
@@ -892,10 +888,10 @@ export function AuctionSheetThumbnail({
           <UnfoldedBodyDiagramSvg marks={sheet?.panelMarks} compact />
         </div>
       </div>
-      <span className="mt-1 text-[10px] font-semibold text-slate-600 group-hover:text-[#B91C1C]">
-        EN / 日本語 · Enlarge
+      <span className="mt-1 text-[10px] font-semibold text-slate-600">
+        EN / 日本語
       </span>
-    </button>
+    </div>
   );
 }
 
@@ -948,14 +944,6 @@ export function AuctionSheetModal({
               language={sheetLang}
               onChange={handleLanguageChange}
             />
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{sheetLang === 'ja' ? '印刷' : 'Print'}</span>
-            </button>
             <button
               type="button"
               onClick={onClose}

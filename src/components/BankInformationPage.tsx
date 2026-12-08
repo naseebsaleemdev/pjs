@@ -8,7 +8,6 @@ import {
   Copy,
   FileCheck2,
   Landmark,
-  Printer,
   ShieldCheck,
 } from 'lucide-react';
 import { PageRoute } from '../types/vehicle';
@@ -151,15 +150,6 @@ export function BankInformationPage({ onNavigate }: BankInformationPageProps) {
                 <span>Copy All Wire Details</span>
               </>
             )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 bg-[#F8F9FA] hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors cursor-pointer"
-          >
-            <Printer className="w-4 h-4" aria-hidden="true" />
-            <span>Print Details</span>
           </button>
         </div>
       </div>

@@ -1,57 +1,11 @@
-import { useState } from 'react';
-import { ArrowUp, ExternalLink } from 'lucide-react';
+import { ArrowUp } from 'lucide-react';
 import { PageRoute } from '../types/vehicle';
 
 interface FooterProps {
   onNavigate: (route: PageRoute) => void;
 }
 
-interface GlobalOfficeInfo {
-  country: string;
-  city: string;
-  phone: string;
-  email: string;
-}
-
-const GLOBAL_OFFICES: Record<string, GlobalOfficeInfo> = {
-  japan: {
-    country: 'Japan (Yokohama HQ)',
-    city: 'Daikoku-futo Export Terminal, Yokohama',
-    phone: '+81-45-000-0000',
-    email: 'dispatch@pjsventure.jp',
-  },
-  kenya: {
-    country: 'Kenya (Mombasa Desk)',
-    city: 'Moi Avenue, Mombasa',
-    phone: '+254-700-000-410',
-    email: 'mombasa@pjsventure.jp',
-  },
-  tanzania: {
-    country: 'Tanzania (Dar es Salaam Desk)',
-    city: 'Sokoine Drive, Dar es Salaam',
-    phone: '+255-754-000-820',
-    email: 'dar@pjsventure.jp',
-  },
-  uae: {
-    country: 'UAE (Jebel Ali Desk)',
-    city: 'Jebel Ali Free Zone, Dubai',
-    phone: '+971-4-000-0090',
-    email: 'dubai@pjsventure.jp',
-  },
-  jamaica: {
-    country: 'Jamaica (Kingston Desk)',
-    city: 'Port Bustamante Liaison Office, Kingston',
-    phone: '+1-876-000-0190',
-    email: 'kingston@pjsventure.jp',
-  },
-};
-
 export function Footer({ onNavigate }: FooterProps) {
-  const [selectedOfficeKey, setSelectedOfficeKey] = useState('');
-
-  const selectedOffice = selectedOfficeKey
-    ? GLOBAL_OFFICES[selectedOfficeKey]
-    : null;
 
   const handleBackToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -276,7 +230,7 @@ export function Footer({ onNavigate }: FooterProps) {
             </h3>
 
             {/* Social Icons */}
-            <div className="flex items-center gap-4 text-slate-900 mb-4">
+            <div className="flex items-center gap-4 text-slate-900">
               <button
                 type="button"
                 onClick={() => onNavigate({ name: 'page', slug: 'news' })}
@@ -309,67 +263,6 @@ export function Footer({ onNavigate }: FooterProps) {
                   <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
                 </svg>
               </button>
-            </div>
-
-            <ul className="space-y-2.5 text-xs text-slate-800 font-medium mb-5">
-              <li>
-                <button
-                  type="button"
-                  onClick={() => onNavigate({ name: 'page', slug: 'news' })}
-                  className="inline-flex items-center gap-1.5 hover:text-[#B91C1C] transition-colors cursor-pointer"
-                >
-                  <span>Pjs Venture News</span>
-                  <ExternalLink className="w-3 h-3 text-slate-500" aria-hidden="true" />
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => onNavigate({ name: 'page', slug: 'newsletter' })}
-                  className="inline-flex items-center gap-1.5 hover:text-[#B91C1C] transition-colors cursor-pointer"
-                >
-                  <span>News Letter</span>
-                  <ExternalLink className="w-3 h-3 text-slate-500" aria-hidden="true" />
-                </button>
-              </li>
-            </ul>
-
-            {/* Global office selector */}
-            <div>
-              <label
-                htmlFor="footer-global-office"
-                className="block text-xs font-semibold text-slate-800 mb-1.5"
-              >
-                Global office
-              </label>
-              <select
-                id="footer-global-office"
-                value={selectedOfficeKey}
-                onChange={(e) => setSelectedOfficeKey(e.target.value)}
-                className="w-full max-w-[220px] px-3 py-2 text-xs text-slate-600 bg-white border border-slate-300 rounded-md focus:outline-none focus:border-slate-500 cursor-pointer"
-              >
-                <option value="">Select a country</option>
-                {Object.entries(GLOBAL_OFFICES).map(([key, office]) => (
-                  <option key={key} value={key}>
-                    {office.country}
-                  </option>
-                ))}
-              </select>
-
-              {selectedOffice && (
-                <div className="mt-2.5 p-2.5 bg-white border border-slate-200 rounded-md text-[11px] text-slate-600 space-y-0.5 max-w-[220px]">
-                  <p className="font-semibold text-slate-900">{selectedOffice.city}</p>
-                  <p className="font-mono tabular-nums">{selectedOffice.phone}</p>
-                  <p className="font-mono text-slate-500">{selectedOffice.email}</p>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate({ name: 'page', slug: 'global-offices' })}
-                    className="pt-1 text-[11px] font-semibold text-[#B91C1C] hover:underline cursor-pointer"
-                  >
-                    View all offices →
-                  </button>
-                </div>
-              )}
             </div>
           </div>
         </div>

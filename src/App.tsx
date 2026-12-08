@@ -2177,10 +2177,6 @@ export default function App() {
             onToggleCompare={toggleCompareVehicle}
             onToggleFavorite={toggleFavoriteVehicle}
             onSelectVehicle={handleOpenVehicleSinglePage}
-            onInspectChassis={(chassisCode) => {
-              setSelectedChassisForReport(chassisCode);
-              navigate({ name: 'page', slug: 'chassis-check' });
-            }}
             onFilterMake={(make) => {
               handleResetFilters();
               setSelectedMake(make);

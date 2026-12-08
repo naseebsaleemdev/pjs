@@ -4,7 +4,6 @@ import {
   ChevronRight,
   ClipboardCheck,
   FilePlus2,
-  Printer,
   Search,
   ShieldCheck,
 } from 'lucide-react';
@@ -708,14 +707,6 @@ export function ChassisReportPage({
               <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
               <span>PASS / VERIFIED</span>
             </span>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 rounded-lg cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Print Report</span>
-            </button>
           </div>
         </div>
 
