@@ -5,6 +5,7 @@ import { useCurrency } from '../utils/currency';
 import { getPortArrivalSummary } from '../utils/portSchedule';
 import { normalizePlainText } from '../utils/textNormalize';
 import { CurrencySelect } from './CurrencySelect';
+import { JevicInspectionBadge } from './JevicInspectionBadge';
 import { PortPickupTracker } from './PortPickupTracker';
 import { VehicleImageCarousel } from './VehicleImageCarousel';
 
@@ -123,6 +124,11 @@ export function VehicleCard({
               </dd>
             </div>
           </dl>
+
+          <JevicInspectionBadge
+            agency={vehicle.inspectionAgency}
+            variant="card"
+          />
         </div>
 
         {/* FOB + Live CIF / Port Balance Pricing & Actions */}

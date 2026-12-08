@@ -26,6 +26,7 @@ import { getPortArrivalSummary } from '../utils/portSchedule';
 import { normalizeBodyType, normalizePlainText } from '../utils/textNormalize';
 import { useNormalizedVehicleImage } from '../utils/vehicleImageTools';
 import { CurrencySelect } from './CurrencySelect';
+import { JevicInspectionBadge } from './JevicInspectionBadge';
 import { PortPickupTracker } from './PortPickupTracker';
 import { VehicleWatermark } from './VehicleWatermark';
 
@@ -570,6 +571,11 @@ export function VehicleRowCard({
                 <span>Ready to Ship</span>
               </span>
             )}
+
+            <JevicInspectionBadge
+              agency={vehicle.inspectionAgency}
+              variant="row"
+            />
           </div>
 
           {/* Bold Uppercase Vehicle Title */}

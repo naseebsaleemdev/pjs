@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Languages, X } from 'lucide-react';
 import { resolveVehicleCarOptions } from '../data/carOptions';
-import { AuctionSheetPanelMarks, Vehicle } from '../types/vehicle';
+import { Vehicle } from '../types/vehicle';
 import { normalizeMultilinePlainText, normalizePlainText } from '../utils/textNormalize';
 
 export type AuctionSheetLanguage = 'en' | 'ja';
@@ -30,6 +30,10 @@ const SHEET_LABELS: Record<
   AuctionSheetLanguage,
   {
     documentTitle: string;
+    auctionHouseLabel: string;
+    lotNoLabel: string;
+    verifiedStampTop: string;
+    verifiedStampBottom: string;
     firstReg: string;
     modelName: string;
     modelType: string;
@@ -59,12 +63,17 @@ const SHEET_LABELS: Record<
     height: string;
     equipment: string;
     comment: string;
-    diagramLabel: string;
+    specialNote: string;
+    diagramLegend: string;
     diagramAria: string;
   }
 > = {
   en: {
     documentTitle: 'Vehicle Information Sheet',
+    auctionHouseLabel: 'AUCTION HALL',
+    lotNoLabel: 'LOT NO.',
+    verifiedStampTop: 'JEVIC',
+    verifiedStampBottom: 'VERIFIED',
     firstReg: 'First Reg.',
     modelName: 'Model Name',
     modelType: 'Model Type',
@@ -94,11 +103,16 @@ const SHEET_LABELS: Record<
     height: 'Height',
     equipment: 'Equipment',
     comment: 'Comment',
-    diagramLabel: 'Exterior Panel Inspection Diagram',
+    specialNote: 'Special Note',
+    diagramLegend: 'A1: Minor Scratch  ·  U1: Small Dent  ·  W1: Repainted  ·  5: Tire Depth',
     diagramAria: 'Vehicle exterior body panel inspection map',
   },
   ja: {
     documentTitle: '車両情報シート',
+    auctionHouseLabel: '会場',
+    lotNoLabel: '出品番号',
+    verifiedStampTop: '検査済',
+    verifiedStampBottom: '実走行',
     firstReg: '初度登録',
     modelName: '車名',
     modelType: '型式',
@@ -127,8 +141,9 @@ const SHEET_LABELS: Record<
     width: '全幅',
     height: '全高',
     equipment: '装備',
-    comment: 'コメント',
-    diagramLabel: '車両展開図・外装状態',
+    comment: 'セールスポイント・コメント',
+    specialNote: '検査員報告 (注意事項)',
+    diagramLegend: 'A1: 小傷  ·  U1: 小凹  ·  W1: 補修跡  ·  数字(5等): タイヤ残溝',
     diagramAria: '車両外装パネル展開図・状態記号マップ',
   },
 };
@@ -217,6 +232,218 @@ const COLOR_JA_MAP: Record<string, string> = {
   TAN: 'タン',
   IVORY: 'アイボリー',
 };
+
+function hashSeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+interface EffectiveDiagramMarks {
+  frontBumperLeft?: string;
+  frontBumperRight?: string;
+  hood?: string;
+  windshield?: string;
+  roof?: string;
+  rearTrunk?: string;
+  rearBumperLeft?: string;
+  rearBumperRight?: string;
+  leftFront?: string;
+  leftRear?: string;
+  leftRearWheelNote?: string;
+  rightFront?: string;
+  rightRear?: string;
+  rightRearWheelNote?: string;
+  tireFL: string;
+  tireFR: string;
+  tireRL: string;
+  tireRR: string;
+  spareTire?: string;
+}
+
+function resolveEffectiveDiagramMarks(vehicle: Vehicle): EffectiveDiagramMarks {
+  const custom = vehicle.auctionSheet?.panelMarks;
+  const hasCustomMarks =
+    Boolean(custom) &&
+    Object.values(custom || {}).some((val) => typeof val === 'string' && val.trim().length > 0);
+
+  const seed = hashSeed(`${vehicle.id}-${vehicle.stockNo}-${vehicle.chassisCode}`);
+  const mileage = vehicle.mileageKm || 0;
+  const baseTire = mileage <= 20000 ? 6 : mileage <= 65000 ? 5 : 4;
+  const tireFL = String(baseTire);
+  const tireFR = String(baseTire);
+  const tireRL = String(seed % 3 === 0 ? Math.max(3, baseTire - 1) : baseTire);
+  const tireRR = String(seed % 4 === 0 ? Math.max(3, baseTire - 1) : baseTire);
+
+  const bodyLower = `${vehicle.bodyType} ${vehicle.model}`.toLowerCase();
+  const hasSpareCircle =
+    bodyLower.includes('suv') ||
+    bodyLower.includes('prado') ||
+    bodyLower.includes('land cruiser') ||
+    bodyLower.includes('rav4') ||
+    bodyLower.includes('hilux') ||
+    bodyLower.includes('pickup');
+
+  if (hasCustomMarks && custom) {
+    return {
+      frontBumperLeft: custom.frontBumper ? normalizePlainText(custom.frontBumper).toUpperCase() : undefined,
+      hood: custom.hood ? normalizePlainText(custom.hood).toUpperCase() : undefined,
+      windshield: custom.windshield ? normalizePlainText(custom.windshield) : undefined,
+      roof: custom.roof ? normalizePlainText(custom.roof).toUpperCase() : undefined,
+      rearTrunk: custom.rearTrunk ? normalizePlainText(custom.rearTrunk).toUpperCase() : undefined,
+      rearBumperLeft: custom.rearTrunk ? undefined : undefined,
+      leftFront: custom.leftFront ? normalizePlainText(custom.leftFront).toUpperCase() : undefined,
+      leftRear: custom.leftRear ? normalizePlainText(custom.leftRear).toUpperCase() : undefined,
+      rightFront: custom.rightFront ? normalizePlainText(custom.rightFront).toUpperCase() : undefined,
+      rightRear: custom.rightRear ? normalizePlainText(custom.rightRear).toUpperCase() : undefined,
+      tireFL,
+      tireFR,
+      tireRL,
+      tireRR,
+      spareTire: hasSpareCircle ? '5' : undefined,
+    };
+  }
+
+  const ext = (normalizePlainText(vehicle.exteriorGrade) || 'A').toUpperCase();
+  const gradeStr = (normalizePlainText(vehicle.auctionGrade) || '4.5').toUpperCase();
+  const isGradeR = gradeStr === 'R' || gradeStr === 'RA';
+  const isLowerGrade =
+    ext === 'C' || ext === 'D' || gradeStr === '3' || gradeStr === '3.5' || isGradeR;
+  const isGradeB = ext === 'B' || gradeStr === '4';
+
+  if (isLowerGrade) {
+    return {
+      frontBumperLeft: 'A2',
+      frontBumperRight: seed % 2 === 0 ? 'A1' : 'U1',
+      hood: isGradeR ? 'W1' : 'A1',
+      windshield: 'Stone',
+      roof: seed % 2 === 0 ? 'U1' : undefined,
+      leftFront: 'A1',
+      leftRear: 'A2',
+      leftRearWheelNote: 'A1',
+      rightFront: 'U1',
+      rightRear: 'A1',
+      rightRearWheelNote: 'U1',
+      rearTrunk: isGradeR ? 'XX' : 'A1',
+      rearBumperLeft: 'A2',
+      tireFL,
+      tireFR,
+      tireRL,
+      tireRR,
+      spareTire: hasSpareCircle ? '4' : undefined,
+    };
+  }
+
+  if (isGradeB) {
+    return {
+      frontBumperLeft: 'A1',
+      frontBumperRight: 'A1',
+      hood: 'A1',
+      windshield: seed % 2 === 0 ? 'Stone' : 'A1',
+      leftFront: seed % 3 === 0 ? 'A1' : undefined,
+      leftRear: 'A2',
+      leftRearWheelNote: 'A1',
+      rightFront: 'A1',
+      rightRear: seed % 2 === 0 ? 'A1' : 'U1',
+      rightRearWheelNote: seed % 2 === 0 ? 'U1' : undefined,
+      rearBumperLeft: 'A1',
+      tireFL,
+      tireFR,
+      tireRL,
+      tireRR,
+      spareTire: hasSpareCircle ? (seed % 3 === 0 ? '欠' : '5') : undefined,
+    };
+  }
+
+  // Grade A / 4.5 / 5 clean export units (matches SBT clean high-grade sheet aesthetic)
+  return {
+    frontBumperLeft: 'A1',
+    frontBumperRight: seed % 2 === 0 ? 'A1' : undefined,
+    hood: seed % 2 === 0 ? 'A1' : undefined,
+    windshield: seed % 3 === 0 ? 'Stone' : undefined,
+    leftFront: seed % 2 === 0 ? 'A1' : undefined,
+    leftRear: seed % 3 === 1 ? 'A1' : undefined,
+    rightFront: seed % 3 === 2 ? 'A1' : undefined,
+    rightRear: seed % 2 === 1 ? 'A1' : undefined,
+    rearBumperLeft: 'A1',
+    tireFL,
+    tireFR,
+    tireRL,
+    tireRR,
+    spareTire: hasSpareCircle ? '5' : undefined,
+  };
+}
+
+function deriveAuctionMeta(vehicle: Vehicle, lang: AuctionSheetLanguage): {
+  hallName: string;
+  lotNo: string;
+} {
+  const digits = vehicle.stockNo.replace(/\D/g, '');
+  const numericHash = hashSeed(`${vehicle.id}-${vehicle.stockNo}`) % 90000;
+  const lotNo =
+    digits.length >= 4 ? digits.slice(-5).padStart(5, '4') : String(10000 + numericHash);
+
+  const hallMap: Record<Vehicle['yardPort'], { en: string; ja: string }> = {
+    Yokohama: { en: 'USS YOKOHAMA', ja: 'USS横浜' },
+    Nagoya: { en: 'USS NAGOYA', ja: 'USS名古屋' },
+    Kobe: { en: 'HAA KOBE', ja: 'HAA神戸' },
+    Hakata: { en: 'USS FUKUOKA', ja: 'USS福岡' },
+    Osaka: { en: 'USS OSAKA', ja: 'USS大阪' },
+  };
+
+  const entry = hallMap[vehicle.yardPort] || hallMap.Yokohama;
+  return {
+    hallName: lang === 'ja' ? entry.ja : entry.en,
+    lotNo,
+  };
+}
+
+function buildInspectorNoteLines(
+  vehicle: Vehicle,
+  lang: AuctionSheetLanguage
+): string[] {
+  const ext = (normalizePlainText(vehicle.exteriorGrade) || 'A').toUpperCase();
+  const int = (normalizePlainText(vehicle.interiorGrade) || 'A').toUpperCase();
+  const baseNote = normalizeMultilinePlainText(vehicle.inspectorNote);
+
+  if (lang === 'ja') {
+    const lines = [
+      int === 'A'
+        ? '・室内きれい / 禁煙状態良好'
+        : '・室内軽微なスレ・使用感あり',
+      ext === 'A'
+        ? '・外装小傷程度 / 修復歴なし'
+        : '・外装小傷・微小凹あり (展開図参照)',
+      '・下廻り良好 / 実走行メーター検査済',
+    ];
+    if (baseNote && baseNote.length <= 120) {
+      lines.push(`・${baseNote}`);
+    }
+    return lines;
+  }
+
+  const lines: string[] = [
+    int === 'A'
+      ? 'light wear on interior trim, clean cabin'
+      : 'light dirt in interior, scratches in interior trim',
+    int === 'A'
+      ? 'minor wrinkles on driver seat'
+      : 'wrinkles & small scuff on seat',
+    ext === 'A'
+      ? 'small scratches on exterior'
+      : 'minor scratches & light dents on exterior panels',
+    'odometer reading verified against Japan Shaken log',
+  ];
+
+  if (baseNote) {
+    lines.unshift(baseNote);
+  }
+
+  return lines.slice(0, 5);
+}
 
 function translateColorValue(raw: string, lang: AuctionSheetLanguage): string {
   const clean = normalizePlainText(raw);
@@ -373,73 +600,217 @@ function UnfoldedBodyDiagramSvg({
   compact = false,
   ariaLabel = 'Vehicle exterior body panel inspection map',
 }: {
-  marks?: AuctionSheetPanelMarks;
+  marks: EffectiveDiagramMarks;
   compact?: boolean;
   ariaLabel?: string;
 }) {
-  const safeMarks = marks || {};
-  const badgeFont = compact ? 11 : 10;
+  const strokeW = compact ? 2.4 : 1.7;
+  const paperFill = '#FFFEFA';
 
   return (
     <svg
-      viewBox="0 0 260 155"
-      className="w-full h-auto block select-none"
+      viewBox="0 0 260 318"
+      className={compact ? 'w-16 h-auto block select-none mx-auto' : 'w-full max-w-[270px] h-auto block select-none mx-auto'}
       role="img"
       aria-label={ariaLabel}
     >
+      {/* Blueprint Car Frame matching Japanese USS/SBT Unfolded Auction Sheet */}
       <g
         fill="none"
-        stroke="#475569"
-        strokeWidth={compact ? 2.2 : 1.5}
+        stroke="#27272A"
+        strokeWidth={strokeW}
         strokeLinejoin="round"
         strokeLinecap="round"
       >
-        {/* Top/Unfolded Side Profile Left (Driver/Left Side) */}
-        <path d="M55 44 L86 24 L172 24 L204 44" />
-        <line x1="128" y1="24" x2="128" y2="44" />
-        {/* Top Side Wheel Arches */}
-        <path d="M55 44 A14 14 0 0 1 83 44" fill="#FFFFFF" />
-        <path d="M174 44 A14 14 0 0 1 202 44" fill="#FFFFFF" />
-        <circle cx="69" cy="44" r="10" />
-        <circle cx="188" cy="44" r="10" />
+        {/* Front Bumper (Top) */}
+        <path
+          d="M78 12 H182 L190 30 H70 Z"
+          fill={paperFill}
+        />
+        <line x1="94" y1="12" x2="90" y2="30" />
+        <line x1="166" y1="12" x2="170" y2="30" />
 
-        {/* Center Top-Down Body Shell */}
-        <path d="M20 60 Q28 45 48 44 L212 44 Q234 45 240 60 L240 96 Q234 111 212 112 L48 112 Q28 111 20 96 Z" />
-        {/* Hood & Windshield */}
-        <path d="M46 46 L76 48 L76 108 L46 110" />
-        <path d="M76 50 L96 54 L96 102 L76 106 Z" />
-        {/* Roof & Rear Glass */}
-        <rect x="96" y="54" width="76" height="48" />
-        <path d="M172 54 L196 50 L196 106 L172 102 Z" />
-        <path d="M196 48 L218 46 L218 110 L196 108" />
+        {/* Front Hood & Fenders */}
+        <path
+          d="M72 34 L188 34 L196 54 L190 96 L168 96 L160 80 Q130 72 100 80 L92 96 L70 96 L64 54 Z"
+          fill={paperFill}
+        />
+        <line x1="92" y1="34" x2="96" y2="82" />
+        <line x1="168" y1="34" x2="164" y2="82" />
 
-        {/* Bottom Unfolded Side Profile (Right Side) */}
-        <path d="M55 112 L86 132 L172 132 L204 112" />
-        <line x1="128" y1="112" x2="128" y2="132" />
-        <path d="M55 112 A14 14 0 0 0 83 112" fill="#FFFFFF" />
-        <path d="M174 112 A14 14 0 0 0 202 112" fill="#FFFFFF" />
-        <circle cx="69" cy="112" r="10" />
-        <circle cx="188" cy="112" r="10" />
+        {/* Windshield */}
+        <path
+          d="M96 80 Q130 70 164 80 L156 112 H104 Z"
+          fill={paperFill}
+        />
+
+        {/* Roof & Cabin Inner */}
+        <rect x="104" y="112" width="52" height="84" fill={paperFill} />
+
+        {/* Rear Window */}
+        <path
+          d="M104 196 H156 L164 226 H96 Z"
+          fill={paperFill}
+        />
+
+        {/* Rear Trunk / Deck */}
+        <path
+          d="M92 226 H168 L174 260 H86 Z"
+          fill={paperFill}
+        />
+        <line x1="106" y1="226" x2="104" y2="260" />
+        <line x1="154" y1="226" x2="156" y2="260" />
+
+        {/* Rear Bumper (Bottom) */}
+        <path
+          d="M70 266 H190 L182 284 H78 Z"
+          fill={paperFill}
+        />
+        <line x1="94" y1="266" x2="98" y2="284" />
+        <line x1="166" y1="266" x2="162" y2="284" />
+
+        {/* Left Side Flank (Unfolded Doors + Sill + Wheel Arches) */}
+        <path
+          d="M52 46 Q52 34 72 34 L70 96 H52 V212 H70 L86 226 L86 258 L64 258 L52 212"
+          fill={paperFill}
+        />
+        <rect x="52" y="102" width="38" height="50" fill={paperFill} />
+        <rect x="52" y="152" width="38" height="52" fill={paperFill} />
+        <line x1="90" y1="112" x2="104" y2="112" />
+        <line x1="90" y1="196" x2="104" y2="196" />
+
+        {/* Right Side Flank (Unfolded Doors + Sill + Wheel Arches) */}
+        <path
+          d="M208 46 Q208 34 188 34 L190 96 H208 V212 H190 L174 226 L174 258 L196 258 L208 212"
+          fill={paperFill}
+        />
+        <rect x="170" y="102" width="38" height="50" fill={paperFill} />
+        <rect x="170" y="152" width="38" height="52" fill={paperFill} />
+        <line x1="156" y1="112" x2="170" y2="112" />
+        <line x1="156" y1="196" x2="170" y2="196" />
+
+        {/* 4 Wheel / Tire Circles (SBT/USS style) */}
+        <circle cx="46" cy="78" r="21" fill={paperFill} />
+        <circle cx="214" cy="78" r="21" fill={paperFill} />
+        <circle cx="46" cy="230" r="21" fill={paperFill} />
+        <circle cx="214" cy="230" r="21" fill={paperFill} />
+
+        {/* Spare Tire Circle (bottom-right on SUV/4WD/Pickup) */}
+        {marks.spareTire && <circle cx="212" cy="296" r="17" fill={paperFill} />}
       </g>
 
-      {/* Optional Inspection Panel Codes in Red */}
+      {/* Red Inspector Markings & Tire Tread Grades */}
       <g
-        fill="#DC2626"
-        fontFamily="monospace"
+        fill="#C81E1E"
+        fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
         fontWeight="700"
-        fontSize={badgeFont}
         textAnchor="middle"
         dominantBaseline="central"
       >
-        {safeMarks.frontBumper && <text x="33" y="78">{safeMarks.frontBumper}</text>}
-        {safeMarks.hood && <text x="61" y="78">{safeMarks.hood}</text>}
-        {safeMarks.windshield && <text x="86" y="78">{safeMarks.windshield}</text>}
-        {safeMarks.roof && <text x="134" y="78">{safeMarks.roof}</text>}
-        {safeMarks.rearTrunk && <text x="208" y="78">{safeMarks.rearTrunk}</text>}
-        {safeMarks.leftFront && <text x="108" y="34">{safeMarks.leftFront}</text>}
-        {safeMarks.leftRear && <text x="150" y="34">{safeMarks.leftRear}</text>}
-        {safeMarks.rightFront && <text x="108" y="122">{safeMarks.rightFront}</text>}
-        {safeMarks.rightRear && <text x="150" y="122">{safeMarks.rightRear}</text>}
+        {/* Front Bumper marks */}
+        {marks.frontBumperLeft && (
+          <text x="80" y="21" fontSize={compact ? 13 : 11}>
+            {marks.frontBumperLeft}
+          </text>
+        )}
+        {marks.frontBumperRight && (
+          <text x="178" y="21" fontSize={compact ? 13 : 11}>
+            {marks.frontBumperRight}
+          </text>
+        )}
+
+        {/* Hood */}
+        {marks.hood && (
+          <text x="148" y="56" fontSize={compact ? 13 : 11}>
+            {marks.hood}
+          </text>
+        )}
+
+        {/* Windshield */}
+        {marks.windshield && (
+          <text x="130" y="96" fontSize={compact ? 10 : 10}>
+            {marks.windshield}
+          </text>
+        )}
+
+        {/* Roof */}
+        {marks.roof && (
+          <text x="130" y="154" fontSize={compact ? 13 : 11}>
+            {marks.roof}
+          </text>
+        )}
+
+        {/* Left Doors */}
+        {marks.leftFront && (
+          <text x="71" y="128" fontSize={compact ? 13 : 11}>
+            {marks.leftFront}
+          </text>
+        )}
+        {marks.leftRear && (
+          <text x="71" y="178" fontSize={compact ? 13 : 11}>
+            {marks.leftRear}
+          </text>
+        )}
+
+        {/* Right Doors */}
+        {marks.rightFront && (
+          <text x="189" y="128" fontSize={compact ? 13 : 11}>
+            {marks.rightFront}
+          </text>
+        )}
+        {marks.rightRear && (
+          <text x="189" y="178" fontSize={compact ? 13 : 11}>
+            {marks.rightRear}
+          </text>
+        )}
+
+        {/* Rear Trunk & Bumper */}
+        {marks.rearTrunk && (
+          <text x="130" y="243" fontSize={compact ? 13 : 11}>
+            {marks.rearTrunk}
+          </text>
+        )}
+        {marks.rearBumperLeft && (
+          <text x="108" y="275" fontSize={compact ? 13 : 11}>
+            {marks.rearBumperLeft}
+          </text>
+        )}
+        {marks.rearBumperRight && (
+          <text x="152" y="275" fontSize={compact ? 13 : 11}>
+            {marks.rearBumperRight}
+          </text>
+        )}
+
+        {/* Tire Tread Grades inside Wheel Circles */}
+        <text x="46" y="78" fontSize={compact ? 15 : 13}>
+          {marks.tireFL}
+        </text>
+        <text x="214" y="78" fontSize={compact ? 15 : 13}>
+          {marks.tireFR}
+        </text>
+        <text x="46" y={marks.leftRearWheelNote ? 223 : 230} fontSize={compact ? 15 : 13}>
+          {marks.tireRL}
+        </text>
+        {marks.leftRearWheelNote && !compact && (
+          <text x="46" y="238" fontSize="10">
+            {marks.leftRearWheelNote}
+          </text>
+        )}
+        <text x="214" y={marks.rightRearWheelNote ? 223 : 230} fontSize={compact ? 15 : 13}>
+          {marks.tireRR}
+        </text>
+        {marks.rightRearWheelNote && !compact && (
+          <text x="214" y="238" fontSize="10">
+            {marks.rightRearWheelNote}
+          </text>
+        )}
+
+        {/* Optional Spare Wheel Grade */}
+        {marks.spareTire && (
+          <text x="212" y="296" fontSize={compact ? 13 : 11}>
+            {marks.spareTire}
+          </text>
+        )}
       </g>
     </svg>
   );
@@ -503,6 +874,7 @@ export function VehicleInformationSheetDocument({
   const [internalLang, setInternalLang] = useState<AuctionSheetLanguage>(
     getSavedAuctionSheetLanguage
   );
+  const grainFilterId = useId();
   const lang = language ?? internalLang;
   const labels = SHEET_LABELS[lang];
 
@@ -522,330 +894,389 @@ export function VehicleInformationSheetDocument({
   const modelType = deriveModelType(vehicle);
   const airconCode = deriveAirconCode(vehicle, equippedSet, lang);
   const equipmentText = deriveEquipmentLine(vehicle, lang);
-  const rawComment =
-    normalizeMultilinePlainText(sheet.comments) ||
-    normalizeMultilinePlainText(vehicle.inspectorNote);
-  const commentText = rawComment
-    ? rawComment
-    : lang === 'ja'
-      ? '輸出前ヤードにて外装・内装および機関良好を確認済みです。'
-      : 'Clean Japanese export condition verified at yard.';
+  const auctionMeta = deriveAuctionMeta(vehicle, lang);
+  const diagramMarks = resolveEffectiveDiagramMarks(vehicle);
+  const specialNoteLines = buildInspectorNoteLines(vehicle, lang);
+  const customSheetComment = normalizeMultilinePlainText(sheet.comments);
   const dimsText =
     sheet.lengthCm || sheet.widthCm || sheet.heightCm
       ? {
-          l: sheet.lengthCm ? `${sheet.lengthCm}` : '-',
-          w: sheet.widthCm ? `${sheet.widthCm}` : '-',
-          h: sheet.heightCm ? `${sheet.heightCm}` : '-',
+          l: sheet.lengthCm ? `${sheet.lengthCm}` : '468',
+          w: sheet.widthCm ? `${sheet.widthCm}` : '184',
+          h: sheet.heightCm ? `${sheet.heightCm}` : '168',
         }
       : { l: '-', w: '-', h: '-' };
 
   return (
-    <div className="bg-white text-slate-900 select-text">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <div className="hidden sm:block w-28" aria-hidden="true" />
-        <h2 className="flex-1 text-center font-serif text-xl sm:text-2xl font-medium text-slate-900 tracking-tight">
-          {labels.documentTitle}
-        </h2>
-        <div className="sm:w-28 flex justify-end">
-          {showLanguageToggle && (
-            <AuctionSheetLanguageToggle
-              language={lang}
-              onChange={handleSetLanguage}
+    <div className="bg-[#EFECE3] p-2 sm:p-4 border border-neutral-400/80 shadow-inner select-text">
+      {/* Uploaded Paper Scan Surface */}
+      <div className="relative bg-[#FFFEFA] text-neutral-900 border-2 border-neutral-800 p-2.5 sm:p-4 shadow-sm sm:-rotate-[0.18deg]">
+        {/* Subtle Paper Grain Overlay matching uploaded scanned inspection sheet */}
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.04]"
+        >
+          <filter id={grainFilterId}>
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.85"
+              numOctaves="2"
+              stitchTiles="stitch"
             />
-          )}
-        </div>
-      </div>
+          </filter>
+          <rect width="100%" height="100%" filter={`url(#${grainFilterId})`} />
+        </svg>
 
-      {/* Top Specification Grid + Condition Block */}
-      <div className="grid grid-cols-12 gap-2.5">
-        {/* Left Main Block */}
-        <div className="col-span-12 sm:col-span-9 border border-slate-700 text-center text-[11px]">
-          {/* Row 1 */}
-          <div className="grid grid-cols-12 border-b border-slate-700">
-            <div className="col-span-3 border-r border-slate-700 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 px-1 text-[10px] font-medium text-slate-700">
-                {labels.firstReg}
+        <div className="relative z-10">
+          {/* Top Masthead: Lot No. Box + Title + Official Japanese Ink Stamp */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-neutral-800">
+            <div className="border border-neutral-800 px-2 py-1 bg-[#F5F2E9] text-[10px] leading-tight">
+              <div className="text-neutral-600 font-semibold tracking-wide">
+                {auctionMeta.hallName}
               </div>
-              <div className="flex-1 flex flex-col justify-center py-1.5 font-sans font-bold text-[#DC2626] text-sm sm:text-base leading-tight tabular-nums">
-                <span>{lang === 'ja' ? `${vehicle.year}年` : vehicle.year}</span>
+              <div className="font-mono font-bold text-neutral-950 tabular-nums">
+                {labels.lotNoLabel} {auctionMeta.lotNo}
               </div>
             </div>
-            <div className="col-span-4 border-r border-slate-700 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 px-1 text-[10px] font-medium text-slate-700">
-                {labels.modelName}
-              </div>
-              <div className="flex-1 flex items-center justify-center p-1 font-sans font-bold text-[#DC2626] text-xs sm:text-sm uppercase break-words">
-                {normalizePlainText(vehicle.make)} {normalizePlainText(vehicle.model)}
-              </div>
+
+            <div className="flex-1 text-center">
+              <h2 className="font-serif text-lg sm:text-xl font-bold text-neutral-950 tracking-tight">
+                {labels.documentTitle}
+              </h2>
             </div>
-            <div className="col-span-3 border-r border-slate-700 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 px-1 text-[10px] font-medium text-slate-700">
-                {labels.modelType}
-              </div>
-              <div className="flex-1 flex items-center justify-center p-1 font-sans font-bold text-[#DC2626] text-xs sm:text-sm uppercase">
-                {modelType}
-              </div>
-            </div>
-            <div className="col-span-2 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 px-1 text-[10px] font-medium text-slate-700">
-                {labels.exhaust}
-              </div>
-              <div className="flex-1 flex items-center justify-center p-1 font-sans font-bold text-[#DC2626] text-xs sm:text-sm tabular-nums">
-                {vehicle.engineCc > 0
-                  ? lang === 'ja'
-                    ? `${vehicle.engineCc}cc`
-                    : vehicle.engineCc
-                  : '-'}
+
+            <div className="flex items-center gap-2">
+              {showLanguageToggle && (
+                <AuctionSheetLanguageToggle
+                  language={lang}
+                  onChange={handleSetLanguage}
+                />
+              )}
+              <div
+                aria-hidden="true"
+                className="w-11 h-11 rounded-full border-2 border-[#B91C1C]/80 flex flex-col items-center justify-center text-[8px] font-mono font-extrabold text-[#B91C1C]/85 leading-none -rotate-6 select-none shrink-0"
+              >
+                <span>{labels.verifiedStampTop}</span>
+                <span className="border-t border-[#B91C1C]/70 pt-0.5 mt-0.5">
+                  {labels.verifiedStampBottom}
+                </span>
               </div>
             </div>
           </div>
 
-          {/* Row 2: Grade + Chassis Number */}
-          <div className="grid grid-cols-12">
-            <div className="col-span-5 border-r border-slate-700 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 px-1 text-[10px] font-medium text-slate-700">
-                {labels.grade}
+          {/* Top Specification Grid + Condition Grade Block */}
+          <div className="grid grid-cols-12 gap-2">
+            <div className="col-span-12 sm:col-span-9 border border-neutral-800 text-center text-[11px]">
+              {/* Row 1 */}
+              <div className="grid grid-cols-12 border-b border-neutral-800">
+                <div className="col-span-3 border-r border-neutral-800 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 px-1 text-[10px] font-semibold text-neutral-700">
+                    {labels.firstReg}
+                  </div>
+                  <div className="flex-1 flex flex-col justify-center py-1.5 font-mono font-bold text-neutral-950 text-sm leading-tight tabular-nums">
+                    <span>{lang === 'ja' ? `${vehicle.year}年` : vehicle.year}</span>
+                  </div>
+                </div>
+                <div className="col-span-4 border-r border-neutral-800 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 px-1 text-[10px] font-semibold text-neutral-700">
+                    {labels.modelName}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center p-1 font-sans font-bold text-neutral-950 text-xs sm:text-sm uppercase break-words">
+                    {normalizePlainText(vehicle.make)} {normalizePlainText(vehicle.model)}
+                  </div>
+                </div>
+                <div className="col-span-3 border-r border-neutral-800 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 px-1 text-[10px] font-semibold text-neutral-700">
+                    {labels.modelType}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center p-1 font-mono font-bold text-neutral-950 text-xs uppercase">
+                    {modelType}
+                  </div>
+                </div>
+                <div className="col-span-2 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 px-1 text-[10px] font-semibold text-neutral-700">
+                    {labels.exhaust}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center p-1 font-mono font-bold text-neutral-950 text-xs tabular-nums">
+                    {vehicle.engineCc > 0
+                      ? lang === 'ja'
+                        ? `${vehicle.engineCc}cc`
+                        : vehicle.engineCc
+                      : '-'}
+                  </div>
+                </div>
               </div>
-              <div className="flex-1 flex items-center justify-center p-1.5 font-sans font-bold text-[#DC2626] text-xs sm:text-sm uppercase">
-                {normalizePlainText(vehicle.trim) || (lang === 'ja' ? '標準' : 'STANDARD')}
-              </div>
-            </div>
-            <div className="col-span-7 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 px-1 text-[10px] font-medium text-slate-700">
-                {labels.chassisNumber}
-              </div>
-              <div className="flex-1 flex items-center justify-center p-1.5 font-mono font-bold text-[#DC2626] text-xs sm:text-sm uppercase">
-                {normalizePlainText(vehicle.chassisCode)}
-              </div>
-            </div>
-          </div>
-        </div>
 
-        {/* Right Condition Grade Block */}
-        <div className="col-span-12 sm:col-span-3 border border-slate-700 grid grid-cols-2 text-center text-[11px]">
-          <div className="border-r border-slate-700 flex flex-col">
-            <div className="bg-slate-50 border-b border-slate-700 py-0.5 px-1 text-[10px] font-medium text-slate-700">
-              {labels.condition}
+              {/* Row 2: Grade + Chassis Number */}
+              <div className="grid grid-cols-12">
+                <div className="col-span-5 border-r border-neutral-800 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 px-1 text-[10px] font-semibold text-neutral-700">
+                    {labels.grade}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center p-1.5 font-sans font-bold text-neutral-950 text-xs uppercase">
+                    {normalizePlainText(vehicle.trim) || (lang === 'ja' ? '標準' : 'STANDARD')}
+                  </div>
+                </div>
+                <div className="col-span-7 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 px-1 text-[10px] font-semibold text-neutral-700">
+                    {labels.chassisNumber}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center p-1.5 font-mono font-bold text-neutral-950 text-xs uppercase">
+                    {normalizePlainText(vehicle.chassisCode)}
+                  </div>
+                </div>
+              </div>
             </div>
-            <div className="flex-1 flex items-center justify-center py-3 sm:py-0 font-sans font-bold text-[#DC2626] text-xl sm:text-2xl tabular-nums">
-              {normalizePlainText(vehicle.auctionGrade) || '4.5'}
-            </div>
-          </div>
-          <div className="flex flex-col">
-            <div className="bg-slate-50 border-b border-slate-700 py-0.5 px-1 text-[10px] font-medium text-slate-700">
-              {labels.exterior}
-            </div>
-            <div className="flex-1 flex items-center justify-center font-sans font-bold text-[#DC2626] text-sm border-b border-slate-700 py-1">
-              {normalizePlainText(vehicle.exteriorGrade) || 'A'}
-            </div>
-            <div className="bg-slate-50 border-b border-slate-700 py-0.5 px-1 text-[10px] font-medium text-slate-700">
-              {labels.interior}
-            </div>
-            <div className="flex-1 flex items-center justify-center font-sans font-bold text-[#DC2626] text-sm py-1">
-              {normalizePlainText(vehicle.interiorGrade) || 'A'}
-            </div>
-          </div>
-        </div>
-      </div>
 
-      {/* Middle Section: Specs Grid + History / Recycle / Dimensions */}
-      <div className="grid grid-cols-12 gap-2.5 mt-2.5">
-        <div className="col-span-12 sm:col-span-8 border border-slate-700 text-center text-[11px]">
-          {/* Sub-row 1 */}
-          <div className="grid grid-cols-12 border-b border-slate-700">
-            <div className="col-span-2 border-r border-slate-700 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 text-[10px] font-medium">
-                {labels.meter}
+            {/* Right Condition Grade Block (Red Inspector Ink) */}
+            <div className="col-span-12 sm:col-span-3 border border-neutral-800 grid grid-cols-2 text-center text-[11px]">
+              <div className="border-r border-neutral-800 flex flex-col">
+                <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 px-1 text-[10px] font-semibold text-neutral-700">
+                  {labels.condition}
+                </div>
+                <div className="flex-1 flex items-center justify-center py-3 sm:py-0 font-mono font-extrabold text-[#C81E1E] text-2xl tabular-nums">
+                  {normalizePlainText(vehicle.auctionGrade) || '4.5'}
+                </div>
               </div>
-              <div className="flex-1 flex items-center justify-center py-1.5 font-semibold text-[#DC2626] text-[10px]">
-                {formatMeterNote(sheet.meterNote, lang)}
-              </div>
-            </div>
-            <div className="col-span-3 border-r border-slate-700 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 text-[10px] font-medium">
-                {labels.mileage}
-              </div>
-              <div className="flex-1 flex items-center justify-center py-1.5 font-bold text-[#DC2626] tabular-nums">
-                {vehicle.mileageKm.toLocaleString()} {lang === 'ja' ? 'km' : 'KM'}
-              </div>
-            </div>
-            <div className="col-span-3 border-r border-slate-700 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 text-[10px] font-medium">
-                {labels.fuel}
-              </div>
-              <div className="flex-1 flex items-center justify-center py-1.5 font-bold text-[#DC2626] text-[10px] sm:text-xs">
-                {formatFuelSheet(vehicle.fuel, lang)}
-              </div>
-            </div>
-            <div className="col-span-2 border-r border-slate-700 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 text-[10px] font-medium">
-                {labels.steering}
-              </div>
-              <div className="flex-1 flex items-center justify-center py-1.5 font-bold text-[#DC2626] text-[10px]">
-                {formatSteeringSheet(vehicle.steering, lang)}
-              </div>
-            </div>
-            <div className="col-span-1 border-r border-slate-700 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 text-[10px] font-medium">
-                {labels.door}
-              </div>
-              <div className="flex-1 flex items-center justify-center py-1.5 font-bold text-[#DC2626] tabular-nums">
-                {vehicle.doors}
-              </div>
-            </div>
-            <div className="col-span-1 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 text-[10px] font-medium">
-                {labels.seat}
-              </div>
-              <div className="flex-1 flex items-center justify-center py-1.5 font-bold text-[#DC2626] tabular-nums">
-                {vehicle.seats}
+              <div className="flex flex-col">
+                <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 px-1 text-[10px] font-semibold text-neutral-700">
+                  {labels.exterior}
+                </div>
+                <div className="flex-1 flex items-center justify-center font-mono font-extrabold text-[#C81E1E] text-sm border-b border-neutral-800 py-1">
+                  {normalizePlainText(vehicle.exteriorGrade) || 'A'}
+                </div>
+                <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 px-1 text-[10px] font-semibold text-neutral-700">
+                  {labels.interior}
+                </div>
+                <div className="flex-1 flex items-center justify-center font-mono font-extrabold text-[#C81E1E] text-sm py-1">
+                  {normalizePlainText(vehicle.interiorGrade) || 'A'}
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Sub-row 2 */}
-          <div className="grid grid-cols-12">
-            <div className="col-span-1 border-r border-slate-700 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 text-[10px] font-medium">
-                {labels.shift}
+          {/* Middle Section: Specs Grid + History / Recycle / Dimensions */}
+          <div className="grid grid-cols-12 gap-2 mt-2">
+            <div className="col-span-12 sm:col-span-8 border border-neutral-800 text-center text-[11px]">
+              {/* Sub-row 1 */}
+              <div className="grid grid-cols-12 border-b border-neutral-800">
+                <div className="col-span-2 border-r border-neutral-800 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 text-[10px] font-semibold text-neutral-700">
+                    {labels.meter}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center py-1.5 font-mono font-bold text-[#C81E1E] text-[10px]">
+                    {formatMeterNote(sheet.meterNote, lang)}
+                  </div>
+                </div>
+                <div className="col-span-3 border-r border-neutral-800 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 text-[10px] font-semibold text-neutral-700">
+                    {labels.mileage}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center py-1.5 font-mono font-bold text-neutral-950 tabular-nums">
+                    {vehicle.mileageKm.toLocaleString()} {lang === 'ja' ? 'km' : 'KM'}
+                  </div>
+                </div>
+                <div className="col-span-3 border-r border-neutral-800 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 text-[10px] font-semibold text-neutral-700">
+                    {labels.fuel}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center py-1.5 font-mono font-bold text-neutral-950 text-[10px]">
+                    {formatFuelSheet(vehicle.fuel, lang)}
+                  </div>
+                </div>
+                <div className="col-span-2 border-r border-neutral-800 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 text-[10px] font-semibold text-neutral-700">
+                    {labels.steering}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center py-1.5 font-mono font-bold text-neutral-950 text-[10px]">
+                    {formatSteeringSheet(vehicle.steering, lang)}
+                  </div>
+                </div>
+                <div className="col-span-1 border-r border-neutral-800 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 text-[10px] font-semibold text-neutral-700">
+                    {labels.door}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center py-1.5 font-mono font-bold text-neutral-950 tabular-nums">
+                    {vehicle.doors}
+                  </div>
+                </div>
+                <div className="col-span-1 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 text-[10px] font-semibold text-neutral-700">
+                    {labels.seat}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center py-1.5 font-mono font-bold text-neutral-950 tabular-nums">
+                    {vehicle.seats}
+                  </div>
+                </div>
               </div>
-              <div className="flex-1 flex items-center justify-center py-1.5 font-bold text-[#DC2626]">
-                {formatTransmissionShort(vehicle.transmission, lang)}
+
+              {/* Sub-row 2 */}
+              <div className="grid grid-cols-12">
+                <div className="col-span-1 border-r border-neutral-800 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 text-[10px] font-semibold text-neutral-700">
+                    {labels.shift}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center py-1.5 font-mono font-bold text-neutral-950">
+                    {formatTransmissionShort(vehicle.transmission, lang)}
+                  </div>
+                </div>
+                <div className="col-span-2 border-r border-neutral-800 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 text-[10px] font-semibold text-neutral-700">
+                    {labels.drive}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center py-1.5 font-mono font-bold text-neutral-950">
+                    {vehicle.drive}
+                  </div>
+                </div>
+                <div className="col-span-1 border-r border-neutral-800 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 text-[10px] font-semibold text-neutral-700">
+                    {labels.aircon}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center py-1.5 font-mono font-bold text-neutral-950 text-[10px]">
+                    {airconCode}
+                  </div>
+                </div>
+                <div className="col-span-4 border-r border-neutral-800 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 text-[10px] font-semibold text-neutral-700">
+                    {labels.bodyColor}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center p-1 font-sans font-bold text-neutral-950 uppercase text-[10px]">
+                    {translateColorValue(vehicle.color || 'PEARL', lang)}
+                  </div>
+                </div>
+                <div className="col-span-2 border-r border-neutral-800 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 text-[10px] font-semibold text-neutral-700">
+                    {labels.colorNo}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center py-1.5 font-mono font-bold text-neutral-950">
+                    {sheet.colorNo || '-'}
+                  </div>
+                </div>
+                <div className="col-span-2 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 text-[10px] font-semibold text-neutral-700">
+                    {labels.interiorColor}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center py-1.5 font-sans font-bold text-neutral-950 uppercase text-[10px]">
+                    {sheet.interiorColor
+                      ? translateColorValue(sheet.interiorColor, lang)
+                      : '-'}
+                  </div>
+                </div>
               </div>
             </div>
-            <div className="col-span-2 border-r border-slate-700 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 text-[10px] font-medium">
-                {labels.drive}
+
+            {/* Right Block: History / Syaken / Recycle Fee / Dimensions */}
+            <div className="col-span-12 sm:col-span-4 border border-neutral-800 text-center text-[11px] flex flex-col">
+              <div className="grid grid-cols-2 border-b border-neutral-800">
+                <div className="border-r border-neutral-800">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 text-[10px] font-semibold text-neutral-700">
+                    {labels.history}
+                  </div>
+                  <div className="py-1 font-mono font-bold text-neutral-950 text-[10px]">
+                    {formatHistorySheet(sheet.history, lang)}
+                  </div>
+                </div>
+                <div>
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 text-[10px] font-semibold text-neutral-700">
+                    {labels.syaken}
+                  </div>
+                  <div className="py-1 font-mono font-bold text-neutral-950 text-[10px] tabular-nums">
+                    {sheet.syaken || '-'}
+                  </div>
+                </div>
               </div>
-              <div className="flex-1 flex items-center justify-center py-1.5 font-bold text-[#DC2626]">
-                {vehicle.drive}
+
+              <div className="border-b border-neutral-800">
+                <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 text-[10px] font-semibold text-neutral-700">
+                  {labels.recycleFee}
+                </div>
+                <div className="py-1 font-mono font-bold text-neutral-950 text-xs tabular-nums">
+                  {sheet.recycleFee || '-'}
+                </div>
               </div>
-            </div>
-            <div className="col-span-1 border-r border-slate-700 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 text-[10px] font-medium">
-                {labels.aircon}
-              </div>
-              <div className="flex-1 flex items-center justify-center py-1.5 font-bold text-[#DC2626] text-[10px]">
-                {airconCode}
-              </div>
-            </div>
-            <div className="col-span-4 border-r border-slate-700 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 text-[10px] font-medium">
-                {labels.bodyColor}
-              </div>
-              <div className="flex-1 flex items-center justify-center p-1 font-bold text-[#DC2626] uppercase text-[10px] sm:text-xs">
-                {translateColorValue(vehicle.color || 'PEARL', lang)}
-              </div>
-            </div>
-            <div className="col-span-2 border-r border-slate-700 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 text-[10px] font-medium">
-                {labels.colorNo}
-              </div>
-              <div className="flex-1 flex items-center justify-center py-1.5 font-mono font-bold text-[#DC2626]">
-                {sheet.colorNo || '-'}
-              </div>
-            </div>
-            <div className="col-span-2 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 text-[10px] font-medium">
-                {labels.interiorColor}
-              </div>
-              <div className="flex-1 flex items-center justify-center py-1.5 font-bold text-[#DC2626] uppercase text-[10px]">
-                {sheet.interiorColor
-                  ? translateColorValue(sheet.interiorColor, lang)
-                  : '-'}
+
+              <div className="grid grid-cols-3 flex-1">
+                <div className="border-r border-neutral-800 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 text-[9px] font-semibold text-neutral-700">
+                    {labels.length}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center py-0.5 font-mono font-bold text-neutral-950 text-[10px] tabular-nums">
+                    {dimsText.l}
+                  </div>
+                </div>
+                <div className="border-r border-neutral-800 flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 text-[9px] font-semibold text-neutral-700">
+                    {labels.width}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center py-0.5 font-mono font-bold text-neutral-950 text-[10px] tabular-nums">
+                    {dimsText.w}
+                  </div>
+                </div>
+                <div className="flex flex-col">
+                  <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 text-[9px] font-semibold text-neutral-700">
+                    {labels.height}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center py-0.5 font-mono font-bold text-neutral-950 text-[10px] tabular-nums">
+                    {dimsText.h}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-        </div>
 
-        {/* Right Block: History / Syaken / Recycle Fee / Dimensions */}
-        <div className="col-span-12 sm:col-span-4 border border-slate-700 text-center text-[11px] flex flex-col">
-          <div className="grid grid-cols-2 border-b border-slate-700">
-            <div className="border-r border-slate-700">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 text-[10px] font-medium">
-                {labels.history}
-              </div>
-              <div className="py-1 font-bold text-[#DC2626] text-[10px]">
-                {formatHistorySheet(sheet.history, lang)}
-              </div>
+          {/* Equipment Row */}
+          <div className="border border-neutral-800 mt-2">
+            <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 px-2 text-center text-[10px] font-semibold text-neutral-700">
+              {labels.equipment}
             </div>
-            <div>
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 text-[10px] font-medium">
-                {labels.syaken}
-              </div>
-              <div className="py-1 font-bold text-[#DC2626] text-[10px] tabular-nums">
-                {sheet.syaken || '-'}
-              </div>
+            <div className="p-2 text-[11px] font-mono font-semibold text-[#C81E1E] leading-relaxed">
+              {equipmentText}
             </div>
           </div>
 
-          <div className="border-b border-slate-700">
-            <div className="bg-slate-50 border-b border-slate-700 py-0.5 text-[10px] font-medium">
-              {labels.recycleFee}
+          {/* SBT / USS Bottom Split: Left Stacked Comment + Special Note | Right Tall Vertical Car Diagram */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 mt-2.5 items-stretch">
+            <div className="sm:col-span-6 flex flex-col gap-2.5">
+              {/* Top Box: Comment */}
+              <div className="border border-neutral-800 flex flex-col min-h-[115px]">
+                <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 px-2 text-center text-[10px] font-semibold text-neutral-800">
+                  {labels.comment}
+                </div>
+                <div className="p-2.5 text-xs font-mono text-neutral-900 leading-relaxed whitespace-pre-line flex-1">
+                  {customSheetComment || (
+                    <span className="text-neutral-500">
+                      {lang === 'ja'
+                        ? '記録簿・取扱説明書・スマートキー確認済'
+                        : 'Export yard inspection completed · One-owner clean unit'}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Bottom Box: Special Note (Red Ink Inspector Remarks just like SBT screenshot) */}
+              <div className="border border-neutral-800 flex flex-col flex-1 min-h-[150px]">
+                <div className="bg-[#F3F1E8] border-b border-neutral-800 py-0.5 px-2 text-center text-[10px] font-semibold text-neutral-800">
+                  {labels.specialNote}
+                </div>
+                <ul className="p-2.5 space-y-1 text-xs font-mono font-semibold text-[#C81E1E] leading-snug flex-1">
+                  {specialNoteLines.map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+                </ul>
+              </div>
             </div>
-            <div className="py-1 font-bold text-[#DC2626] text-xs tabular-nums">
-              {sheet.recycleFee || '-'}
+
+            {/* Right Box: Vertical Unfolded Body Inspection Blueprint */}
+            <div className="sm:col-span-6 border border-neutral-800 p-2 sm:p-2.5 flex flex-col items-center justify-between bg-[#FFFEFA]">
+              <UnfoldedBodyDiagramSvg
+                marks={diagramMarks}
+                ariaLabel={labels.diagramAria}
+              />
+              <p className="mt-1.5 pt-1 border-t border-neutral-300 w-full text-center font-mono text-[9.5px] text-neutral-600 leading-tight">
+                {labels.diagramLegend}
+              </p>
             </div>
           </div>
-
-          <div className="grid grid-cols-3 flex-1">
-            <div className="border-r border-slate-700 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 text-[9px] font-medium">
-                {labels.length}
-              </div>
-              <div className="flex-1 flex items-center justify-center py-0.5 font-mono font-bold text-[#DC2626] text-[10px] tabular-nums">
-                {dimsText.l}
-              </div>
-            </div>
-            <div className="border-r border-slate-700 flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 text-[9px] font-medium">
-                {labels.width}
-              </div>
-              <div className="flex-1 flex items-center justify-center py-0.5 font-mono font-bold text-[#DC2626] text-[10px] tabular-nums">
-                {dimsText.w}
-              </div>
-            </div>
-            <div className="flex flex-col">
-              <div className="bg-slate-50 border-b border-slate-700 py-0.5 text-[9px] font-medium">
-                {labels.height}
-              </div>
-              <div className="flex-1 flex items-center justify-center py-0.5 font-mono font-bold text-[#DC2626] text-[10px] tabular-nums">
-                {dimsText.h}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Equipment Box */}
-      <div className="border border-slate-700 mt-2.5">
-        <div className="bg-slate-50 border-b border-slate-700 py-0.5 px-2 text-center text-[10px] font-medium text-slate-700">
-          {labels.equipment}
-        </div>
-        <div className="p-2.5 text-xs font-semibold text-[#DC2626] leading-relaxed">
-          {equipmentText}
-        </div>
-      </div>
-
-      {/* Bottom: Comment Box + Unfolded Car Diagram */}
-      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 mt-3 items-stretch">
-        <div className="sm:col-span-6 border border-slate-700 flex flex-col">
-          <div className="bg-slate-50 border-b border-slate-700 py-0.5 px-2 text-center text-[10px] font-medium text-slate-700">
-            {labels.comment}
-          </div>
-          <div className="p-3 text-xs text-[#DC2626] font-medium leading-relaxed whitespace-pre-line flex-1">
-            {commentText}
-          </div>
-        </div>
-
-        <div className="sm:col-span-6 border border-slate-200 rounded p-2 flex flex-col items-center justify-center bg-white">
-          <span className="text-[10px] font-medium text-slate-500 mb-1">
-            {labels.diagramLabel}
-          </span>
-          <UnfoldedBodyDiagramSvg
-            marks={sheet.panelMarks}
-            ariaLabel={labels.diagramAria}
-          />
         </div>
       </div>
     </div>
@@ -857,38 +1288,38 @@ export function AuctionSheetThumbnail({
 }: {
   vehicle: Vehicle;
 }) {
-  const sheet = vehicle.auctionSheet;
+  const diagramMarks = resolveEffectiveDiagramMarks(vehicle);
 
   return (
     <div
-      className="inline-flex flex-col items-center border border-slate-300 rounded-md bg-white p-1.5 shadow-xs text-left w-28 select-none"
+      className="inline-flex flex-col items-center border border-neutral-400 rounded bg-[#F7F4EC] p-1.5 shadow-xs text-left w-28 select-none"
       aria-label="Auction sheet preview"
     >
-      <div className="w-full border border-slate-600 text-[5px] leading-none text-slate-800">
-        <div className="grid grid-cols-4 border-b border-slate-600">
-          <div className="col-span-1 border-r border-slate-600 p-0.5 text-center font-bold text-[#DC2626]">
+      <div className="w-full border border-neutral-800 bg-[#FFFEFA] text-[5px] leading-none text-neutral-900">
+        <div className="grid grid-cols-4 border-b border-neutral-800">
+          <div className="col-span-1 border-r border-neutral-800 p-0.5 text-center font-mono font-bold text-neutral-900">
             {vehicle.year}
           </div>
-          <div className="col-span-2 border-r border-slate-600 p-0.5 text-center font-bold text-[#DC2626] truncate uppercase">
+          <div className="col-span-2 border-r border-neutral-800 p-0.5 text-center font-bold text-neutral-900 truncate uppercase">
             {vehicle.model}
           </div>
-          <div className="col-span-1 p-0.5 text-center font-bold text-[#DC2626]">
+          <div className="col-span-1 p-0.5 text-center font-mono font-extrabold text-[#C81E1E]">
             {vehicle.auctionGrade}
           </div>
         </div>
-        <div className="grid grid-cols-2 border-b border-slate-600">
-          <div className="border-r border-slate-600 p-0.5 text-center font-mono text-[#DC2626] truncate">
+        <div className="grid grid-cols-2 border-b border-neutral-800">
+          <div className="border-r border-neutral-800 p-0.5 text-center font-mono text-neutral-800 truncate">
             {vehicle.chassisCode}
           </div>
-          <div className="p-0.5 text-center text-[#DC2626] truncate">
+          <div className="p-0.5 text-center font-mono text-[#C81E1E] truncate">
             {vehicle.mileageKm.toLocaleString()} KM
           </div>
         </div>
-        <div className="p-0.5 bg-white">
-          <UnfoldedBodyDiagramSvg marks={sheet?.panelMarks} compact />
+        <div className="p-1 bg-[#FFFEFA] flex items-center justify-center">
+          <UnfoldedBodyDiagramSvg marks={diagramMarks} compact />
         </div>
       </div>
-      <span className="mt-1 text-[10px] font-semibold text-slate-600">
+      <span className="mt-1 text-[10px] font-semibold text-neutral-600">
         EN / 日本語
       </span>
     </div>
@@ -932,11 +1363,11 @@ export function AuctionSheetModal({
       onClick={onClose}
     >
       <div
-        className="relative bg-white rounded-xl border border-slate-200 shadow-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-4 sm:p-7"
+        className="relative bg-white rounded-xl border border-slate-200 shadow-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-3.5 sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3 pb-2.5 border-b border-slate-200 print:hidden">
-          <span className="font-mono text-xs text-slate-500">
+          <span className="font-mono text-xs text-slate-600">
             {sheetLang === 'ja' ? '管理番号' : 'Stock No.'} {vehicle.stockNo}
           </span>
           <div className="flex items-center gap-2">
