@@ -24,6 +24,7 @@ import { ChassisReportPage } from './components/ChassisReportPage';
 import { ClientTrustCarousel } from './components/ClientTrustCarousel';
 import { ComparePage } from './components/ComparePage';
 import { ContactPage } from './components/ContactPage';
+import { CustomerPortalPage } from './components/CustomerPortalPage';
 import { ExportProcessSection } from './components/ExportProcessSection';
 import { FavoritesPage } from './components/FavoritesPage';
 import { FloatingWhatsApp } from './components/FloatingWhatsApp';
@@ -82,11 +83,14 @@ import {
   purgeDuplicateVehiclesFromFirestore,
   saveBlogPostToFirestore,
   saveChassisReportToFirestore,
+  saveCustomerProfileToFirestore,
   saveVehicleToFirestore,
   subscribeAdminQueries,
   subscribeBlogPosts,
   subscribeChassisReports,
   subscribeCloudInventory,
+  subscribeCustomerProfile,
+  subscribeCustomerQueries,
   syncLocalInventoryToCloud,
   trackVehicleViewInFirestore,
   updateQueryInFirestore,
@@ -104,12 +108,15 @@ import {
   pgClientDeleteVehicle,
   pgClientFetchBlogs,
   pgClientFetchChassisReports,
+  pgClientFetchCustomerProfile,
+  pgClientFetchCustomerQueries,
   pgClientFetchInventory,
   pgClientFetchMediaSettings,
   pgClientFetchQueries,
   pgClientFetchStaffProfile,
   pgClientSaveBlog,
   pgClientSaveChassisReport,
+  pgClientSaveCustomerProfile,
   pgClientSaveMediaSettings,
   pgClientSaveVehicle,
   pgClientTrackVehicleView,
@@ -133,11 +140,14 @@ import {
 } from './data/portDetector';
 import { VEHICLES } from './data/vehicles';
 import { auth, isPrimaryOwnerUser } from './firebase';
+import { CurrencyCode, useCurrency } from './utils/currency';
 import { dedupeVehicles, sanitizeVehicleDocId } from './utils/vehicleDedupe';
 import {
   BlogPost,
   BodyType,
   ChassisInspectionReport,
+  CustomerPortalTab,
+  CustomerProfile,
   DestinationPort,
   FooterPageSlug,
   PageRoute,
@@ -197,6 +207,20 @@ function parseLocationRoute(vehicles: Vehicle[]): PageRoute {
   }
   if (target === '/compare') return { name: 'compare' };
   if (target === '/favorites') return { name: 'favorites' };
+  if (target === '/customer-portal' || target.startsWith('/customer-portal/')) {
+    const rawSub = target.slice('/customer-portal'.length).replace(/^\//, '');
+    const validTabs: CustomerPortalTab[] = [
+      'overview',
+      'inquiries',
+      'favorites',
+      'auction',
+      'profile',
+    ];
+    const tab = validTabs.includes(rawSub as CustomerPortalTab)
+      ? (rawSub as CustomerPortalTab)
+      : 'overview';
+    return { name: 'customer-portal', tab };
+  }
   if (target === '/auction') return { name: 'auction' };
   if (target === '/how-to-buy') return { name: 'how-to-buy' };
   if (target === '/ports') return { name: 'ports' };
@@ -242,6 +266,10 @@ function routeToPath(route: PageRoute): string {
       return '/compare';
     case 'favorites':
       return '/favorites';
+    case 'customer-portal':
+      return route.tab && route.tab !== 'overview'
+        ? `/customer-portal/${route.tab}`
+        : '/customer-portal';
     case 'auction':
       return '/auction';
     case 'how-to-buy':
@@ -297,6 +325,11 @@ export default function App() {
   const [isSuperAdmin, setIsSuperAdmin] = useState<boolean>(false);
   const [isPrimaryOwner, setIsPrimaryOwner] = useState<boolean>(false);
   const isFirebaseAdminRef = useRef<boolean>(false);
+
+  const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(null);
+  const [customerQueries, setCustomerQueries] = useState<PortalQuery[]>([]);
+  const customerHydratedUidRef = useRef<string | null>(null);
+  const { currency, currencies, setCurrency } = useCurrency();
 
   const [cloudLoaded, setCloudLoaded] = useState<boolean>(false);
   const [cloudInitialized, setCloudInitialized] = useState<boolean>(false);
@@ -774,6 +807,100 @@ export default function App() {
     return () => unsub();
   }, [dbStatusChecked, isPostgresMode, isFirebaseAdmin]);
 
+  // Customer Portal profile & buyer inquiry sync (Postgres or Firestore)
+  useEffect(() => {
+    if (!dbStatusChecked || !firebaseAuthReady) return;
+    if (!firebaseUser) {
+      setCustomerProfile(null);
+      setCustomerQueries([]);
+      customerHydratedUidRef.current = null;
+      return;
+    }
+
+    const applyCloudProfile = (profile: CustomerProfile | null) => {
+      setCustomerProfile(profile);
+      if (!profile) return;
+
+      if (profile.favoriteVehicleIds.length > 0) {
+        setFavoriteIds((prev) => {
+          const merged = Array.from(
+            new Set([...prev, ...profile.favoriteVehicleIds])
+          ).slice(0, 100);
+          return merged.length === prev.length &&
+            merged.every((id, idx) => id === prev[idx])
+            ? prev
+            : merged;
+        });
+      }
+
+      if (customerHydratedUidRef.current !== firebaseUser.uid) {
+        customerHydratedUidRef.current = firebaseUser.uid;
+        if (profile.preferredPortId) {
+          const foundPort = DESTINATION_PORTS.find(
+            (p) => p.id === profile.preferredPortId
+          );
+          if (foundPort) {
+            setSelectedPort(foundPort);
+          }
+        }
+        if (
+          profile.preferredShippingMethod === 'Container (20ft)' ||
+          profile.preferredShippingMethod === 'Ro-Ro Vessel'
+        ) {
+          setShippingMethod(profile.preferredShippingMethod);
+        }
+        if (
+          profile.preferredCurrency &&
+          currencies.some((c) => c.code === profile.preferredCurrency)
+        ) {
+          setCurrency(profile.preferredCurrency as CurrencyCode);
+        }
+      }
+    };
+
+    if (isPostgresMode) {
+      let cancelled = false;
+      pgClientFetchCustomerProfile(firebaseUser)
+        .then((prof) => {
+          if (!cancelled) applyCloudProfile(prof);
+        })
+        .catch(() => {});
+
+      const loadBuyerQueries = () => {
+        pgClientFetchCustomerQueries(firebaseUser)
+          .then((list) => {
+            if (!cancelled) setCustomerQueries(list);
+          })
+          .catch(() => {});
+      };
+      loadBuyerQueries();
+      const timer = window.setInterval(loadBuyerQueries, 30000);
+      return () => {
+        cancelled = true;
+        window.clearInterval(timer);
+      };
+    }
+
+    const unsubProfile = subscribeCustomerProfile(
+      firebaseUser.uid,
+      applyCloudProfile
+    );
+    const unsubCustomerQueries = subscribeCustomerQueries(firebaseUser, (list) => {
+      setCustomerQueries(list);
+    });
+    return () => {
+      unsubProfile();
+      unsubCustomerQueries();
+    };
+  }, [
+    dbStatusChecked,
+    isPostgresMode,
+    firebaseAuthReady,
+    firebaseUser,
+    currencies,
+    setCurrency,
+  ]);
+
   useEffect(() => {
     try {
       localStorage.setItem(BLOG_STORAGE_KEY, JSON.stringify(blogPosts));
@@ -1082,16 +1209,56 @@ export default function App() {
     });
   };
 
+  const saveCustomerProfileRecord = async (profile: CustomerProfile) => {
+    setCustomerProfile(profile);
+    if (isPostgresModeRef.current) {
+      await pgClientSaveCustomerProfile(profile, firebaseUser);
+    } else {
+      await saveCustomerProfileToFirestore(profile);
+    }
+  };
+
+  const syncFavoritesToCustomerCloud = (nextFavoriteIds: string[]) => {
+    if (!firebaseUser) return;
+    const baseProfile: CustomerProfile = customerProfile
+      ? {
+          ...customerProfile,
+          favoriteVehicleIds: nextFavoriteIds,
+        }
+      : {
+          uid: firebaseUser.uid,
+          email: (firebaseUser.email || '').trim().toLowerCase(),
+          fullName: firebaseUser.displayName || 'Buyer',
+          companyName: '',
+          phoneWhatsApp: '',
+          country: selectedPort.country,
+          consigneeAddress: '',
+          preferredPortId: selectedPort.id,
+          preferredShippingMethod: shippingMethod,
+          preferredCurrency: currency,
+          favoriteVehicleIds: nextFavoriteIds,
+        };
+    setCustomerProfile(baseProfile);
+    if (isPostgresModeRef.current) {
+      void pgClientSaveCustomerProfile(baseProfile, firebaseUser).catch(() => {});
+    } else {
+      void saveCustomerProfileToFirestore(baseProfile).catch(() => {});
+    }
+  };
+
   const toggleFavoriteVehicle = (vehicle: Vehicle) => {
-    setFavoriteIds((prev) =>
-      prev.includes(vehicle.id)
+    setFavoriteIds((prev) => {
+      const next = prev.includes(vehicle.id)
         ? prev.filter((id) => id !== vehicle.id)
-        : [vehicle.id, ...prev]
-    );
+        : [vehicle.id, ...prev];
+      syncFavoritesToCustomerCloud(next);
+      return next;
+    });
   };
 
   const clearFavorites = () => {
     setFavoriteIds([]);
+    syncFavoritesToCustomerCloud([]);
   };
 
   const handleAddAllToInquiry = (items: Vehicle[]) => {
@@ -1136,6 +1303,7 @@ export default function App() {
 
     const newQuery: PortalQuery = {
       ...payload,
+      ...(firebaseUser?.uid ? { customerUid: firebaseUser.uid } : {}),
       id: `q-${Date.now()}`,
       referenceId: ref,
       status: 'New',
@@ -1143,6 +1311,9 @@ export default function App() {
     };
 
     setQueries((prev) => [newQuery, ...prev]);
+    if (firebaseUser) {
+      setCustomerQueries((prev) => [newQuery, ...prev]);
+    }
     if (isPostgresModeRef.current) {
       void pgClientCreateQuery(newQuery).catch(() => {
         // Fallback kept locally if offline
@@ -1541,6 +1712,8 @@ export default function App() {
         detectedLocationLabel={detectedLocationLabel}
         japanStockCount={japanYardVehicles.length}
         portBalanceCount={portBalanceVehicles.length}
+        customerUser={firebaseUser}
+        customerName={customerProfile?.fullName || firebaseUser?.displayName}
         onNavigate={navigate}
         onOpenInquiry={() => setIsInquiryOpen(true)}
         onSelectPort={handleSelectPortManual}
@@ -1574,6 +1747,7 @@ export default function App() {
               onOpenPortBalance={() => navigate({ name: 'port-deals' })}
               onResetFilters={handleResetFilters}
               onRequestAuction={() => navigate({ name: 'auction' })}
+              onInspectVehicle={handleOpenVehicleSinglePage}
             />
 
             <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6">
@@ -1897,6 +2071,8 @@ export default function App() {
 
                   <AuctionOrderSection
                     selectedPort={selectedPort}
+                    customerEmail={customerProfile?.email || firebaseUser?.email}
+                    customerName={customerProfile?.fullName || firebaseUser?.displayName}
                     onSubmitAuctionQuery={handleAddPortalQuery}
                   />
                 </div>
@@ -2086,9 +2262,41 @@ export default function App() {
           />
         )}
 
+        {route.name === 'customer-portal' && (
+          <CustomerPortalPage
+            currentTab={route.tab}
+            vehicles={vehicles}
+            customerUser={firebaseUser}
+            firebaseAuthReady={firebaseAuthReady}
+            customerProfile={customerProfile}
+            customerQueries={customerQueries}
+            sessionQueries={queries}
+            favoriteIds={activeFavoriteIds}
+            inquiryList={inquiryList}
+            compareIds={compareIds}
+            selectedPort={selectedPort}
+            shippingMethod={shippingMethod}
+            includeInsurance={includeInsurance}
+            onNavigate={navigate}
+            onInspectVehicle={handleOpenVehicleSinglePage}
+            onToggleFavorite={toggleFavoriteVehicle}
+            onToggleInquiry={toggleInquiryVehicle}
+            onToggleCompare={toggleCompareVehicle}
+            onQuickQuote={handleQuickQuote}
+            onClearFavorites={clearFavorites}
+            onAddAllToInquiry={handleAddAllToInquiry}
+            onSaveProfile={saveCustomerProfileRecord}
+            onSelectPort={handleSelectPortManual}
+            onChangeShippingMethod={setShippingMethod}
+          />
+        )}
+
         {route.name === 'auction' && (
           <AuctionPage
             selectedPort={selectedPort}
+            customerProfile={customerProfile}
+            customerEmail={firebaseUser?.email}
+            customerName={firebaseUser?.displayName}
             onSubmitAuctionQuery={handleAddPortalQuery}
           />
         )}
@@ -2171,6 +2379,9 @@ export default function App() {
         {route.name === 'contact' && (
           <ContactPage
             selectedPort={selectedPort}
+            customerProfile={customerProfile}
+            customerEmail={firebaseUser?.email}
+            customerName={firebaseUser?.displayName}
             onSubmitContactQuery={handleAddPortalQuery}
           />
         )}
@@ -2394,6 +2605,9 @@ export default function App() {
         selectedPort={selectedPort}
         shippingMethod={shippingMethod}
         includeInsurance={includeInsurance}
+        customerProfile={customerProfile}
+        customerEmail={firebaseUser?.email}
+        customerName={firebaseUser?.displayName}
         onChangePort={handleSelectPortManual}
         onChangeShippingMethod={setShippingMethod}
         onRemoveVehicle={(id) =>

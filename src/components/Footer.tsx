@@ -257,6 +257,15 @@ export function Footer({ onNavigate }: FooterProps) {
                   Vehicle Request
                 </button>
               </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ name: 'customer-portal' })}
+                  className="hover:text-slate-950 hover:underline transition-colors cursor-pointer text-left"
+                >
+                  Customer Portal
+                </button>
+              </li>
             </ul>
           </div>
 

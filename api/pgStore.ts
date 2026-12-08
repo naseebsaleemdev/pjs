@@ -140,6 +140,14 @@ export async function ensurePgSchema(): Promise<void> {
           last_viewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
       `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS pg_customers (
+          uid TEXT PRIMARY KEY,
+          email TEXT NOT NULL DEFAULT '',
+          data JSONB NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
     })().catch((err) => {
       globalThis._pjsNeonSchemaReady = undefined;
       throw err;
@@ -564,6 +572,31 @@ export async function pgGetQueries(): Promise<Record<string, unknown>[]> {
   return res.rows.map((r) => r.data as Record<string, unknown>);
 }
 
+export async function pgGetCustomerQueries(
+  uid: string,
+  email?: string | null
+): Promise<Record<string, unknown>[]> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const cleanUid = String(uid || '').trim();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanUid) return [];
+  const res = cleanEmail
+    ? await pool.query(
+        `SELECT data FROM pg_queries
+         WHERE data->>'customerUid' = $1 OR LOWER(COALESCE(data->>'email', '')) = $2
+         ORDER BY created_at DESC LIMIT 120`,
+        [cleanUid, cleanEmail]
+      )
+    : await pool.query(
+        `SELECT data FROM pg_queries
+         WHERE data->>'customerUid' = $1
+         ORDER BY created_at DESC LIMIT 120`,
+        [cleanUid]
+      );
+  return res.rows.map((r) => r.data as Record<string, unknown>);
+}
+
 export async function pgCreateQuery(queryRecord: Record<string, unknown>): Promise<void> {
   await ensurePgSchema();
   const pool = getPgPool();
@@ -571,11 +604,14 @@ export async function pgCreateQuery(queryRecord: Record<string, unknown>): Promi
   const payload: Record<string, unknown> = {
     id,
     referenceId: String(queryRecord.referenceId || `PJV-${Date.now()}`).trim().slice(0, 40),
+    ...(typeof queryRecord.customerUid === 'string' && queryRecord.customerUid.trim()
+      ? { customerUid: queryRecord.customerUid.trim().slice(0, 128) }
+      : {}),
     type: String(queryRecord.type || 'Vehicle Inquiry').slice(0, 60),
     status: 'New',
     buyerName: String(queryRecord.buyerName || 'Website Visitor').trim().slice(0, 120),
     companyName: String(queryRecord.companyName || '').trim().slice(0, 160),
-    email: String(queryRecord.email || '').trim().slice(0, 160),
+    email: String(queryRecord.email || '').trim().toLowerCase().slice(0, 160),
     phoneWhatsApp: String(queryRecord.phoneWhatsApp || 'WhatsApp / Inquiry').trim().slice(0, 60),
     destinationPort: String(queryRecord.destinationPort || 'To Be Confirmed').trim().slice(0, 120),
     subject: String(queryRecord.subject || 'Export Vehicle Inquiry').trim().slice(0, 200),
@@ -916,3 +952,66 @@ export async function pgDeleteStaffInvite(id: string): Promise<void> {
   const pool = getPgPool();
   await pool.query(`DELETE FROM pg_staff_invites WHERE id = $1`, [sanitizePgId(id)]);
 }
+
+export async function pgGetCustomerProfile(
+  uid: string
+): Promise<Record<string, unknown> | null> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const safeUid = sanitizePgId(uid);
+  const res = await pool.query(
+    `SELECT data FROM pg_customers WHERE uid = $1 LIMIT 1`,
+    [safeUid]
+  );
+  if (res.rows.length === 0) return null;
+  return res.rows[0].data as Record<string, unknown>;
+}
+
+export async function pgUpsertCustomerProfile(
+  uid: string,
+  email: string,
+  profile: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const safeUid = sanitizePgId(uid);
+  const cleanEmail = String(email || profile.email || '')
+    .trim()
+    .toLowerCase()
+    .slice(0, 160);
+  const payload: Record<string, unknown> = {
+    uid: safeUid,
+    email: cleanEmail,
+    fullName: String(profile.fullName || 'Buyer').trim().slice(0, 120),
+    companyName: String(profile.companyName || '').trim().slice(0, 160),
+    phoneWhatsApp: String(profile.phoneWhatsApp || '').trim().slice(0, 60),
+    country: String(profile.country || '').trim().slice(0, 80),
+    consigneeAddress: String(profile.consigneeAddress || '').trim().slice(0, 400),
+    preferredPortId: String(profile.preferredPortId || '').trim().slice(0, 80),
+    preferredShippingMethod:
+      profile.preferredShippingMethod === 'Container (20ft)'
+        ? 'Container (20ft)'
+        : 'Ro-Ro Vessel',
+    preferredCurrency: String(profile.preferredCurrency || 'USD')
+      .trim()
+      .slice(0, 10),
+    favoriteVehicleIds: Array.isArray(profile.favoriteVehicleIds)
+      ? Array.from(
+          new Set(profile.favoriteVehicleIds.map(String).filter(Boolean))
+        ).slice(0, 100)
+      : [],
+    updatedAt: new Date().toISOString(),
+  };
+
+  await pool.query(
+    `INSERT INTO pg_customers (uid, email, data, updated_at)
+     VALUES ($1, $2, $3::jsonb, NOW())
+     ON CONFLICT (uid) DO UPDATE SET
+       email = EXCLUDED.email,
+       data = EXCLUDED.data,
+       updated_at = NOW()`,
+    [safeUid, cleanEmail, JSON.stringify(payload)]
+  );
+  return payload;
+}
+

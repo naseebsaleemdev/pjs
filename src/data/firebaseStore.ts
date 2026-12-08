@@ -11,6 +11,7 @@ import {
   getDoc,
   getDocs,
   increment,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -35,9 +36,11 @@ import {
   AuctionSheetPanelMarks,
   BlogPost,
   ChassisInspectionReport,
+  CustomerProfile,
   MAX_VEHICLE_GALLERY_PHOTOS,
   PortalQuery,
   QueryStatus,
+  ShippingMethod,
   StaffRole,
   Vehicle,
   VehicleAuctionSheet,
@@ -923,7 +926,7 @@ export async function createQueryInFirestore(
       status: 'New',
       buyerName: (item.buyerName.trim() || 'Website Visitor').slice(0, 120),
       companyName: (item.companyName || '').trim().slice(0, 160),
-      email: (item.email || '').trim().slice(0, 160),
+      email: (item.email || '').trim().toLowerCase().slice(0, 160),
       phoneWhatsApp: (item.phoneWhatsApp.trim() || 'WhatsApp / Inquiry').slice(0, 60),
       destinationPort: (item.destinationPort.trim() || 'To Be Confirmed').slice(0, 120),
       subject: (item.subject.trim() || 'Export Vehicle Inquiry').slice(0, 200),
@@ -932,6 +935,12 @@ export async function createQueryInFirestore(
       createdAt: (item.createdAt || new Date().toISOString()).slice(0, 60),
       createdAtTs: serverTimestamp(),
     };
+    const activeUid = auth.currentUser?.uid;
+    if (item.customerUid && activeUid && item.customerUid === activeUid) {
+      payload.customerUid = activeUid;
+    } else if (!item.customerUid && activeUid) {
+      payload.customerUid = activeUid;
+    }
     if (item.shippingMethod) {
       payload.shippingMethod = item.shippingMethod;
     }
@@ -944,39 +953,45 @@ export async function createQueryInFirestore(
   }
 }
 
+function mapDocToPortalQuery(id: string, data: Record<string, unknown>): PortalQuery {
+  return {
+    id,
+    referenceId: String(data.referenceId || ''),
+    ...(typeof data.customerUid === 'string' && data.customerUid
+      ? { customerUid: data.customerUid }
+      : {}),
+    type: (data.type as PortalQuery['type']) || 'Vehicle Inquiry',
+    status: (data.status as QueryStatus) || 'New',
+    buyerName: String(data.buyerName || ''),
+    companyName: String(data.companyName || ''),
+    email: String(data.email || ''),
+    phoneWhatsApp: String(data.phoneWhatsApp || ''),
+    destinationPort: String(data.destinationPort || ''),
+    ...(data.shippingMethod
+      ? { shippingMethod: data.shippingMethod as PortalQuery['shippingMethod'] }
+      : {}),
+    subject: String(data.subject || ''),
+    vehicleRefs: Array.isArray(data.vehicleRefs)
+      ? data.vehicleRefs.map(String)
+      : [],
+    ...(typeof data.estimatedCifUsd === 'number'
+      ? { estimatedCifUsd: data.estimatedCifUsd }
+      : {}),
+    notes: String(data.notes || ''),
+    ...(data.adminNote ? { adminNote: String(data.adminNote) } : {}),
+    createdAt: String(data.createdAt || ''),
+  };
+}
+
 export function subscribeAdminQueries(
   onUpdate: (queries: PortalQuery[]) => void
 ): Unsubscribe {
   return onSnapshot(
     collection(db, 'queries'),
     (snap) => {
-      const list = snap.docs.map((d) => {
-        const data = d.data() as Record<string, unknown>;
-        return {
-          id: d.id,
-          referenceId: String(data.referenceId || ''),
-          type: (data.type as PortalQuery['type']) || 'Vehicle Inquiry',
-          status: (data.status as QueryStatus) || 'New',
-          buyerName: String(data.buyerName || ''),
-          companyName: String(data.companyName || ''),
-          email: String(data.email || ''),
-          phoneWhatsApp: String(data.phoneWhatsApp || ''),
-          destinationPort: String(data.destinationPort || ''),
-          ...(data.shippingMethod
-            ? { shippingMethod: data.shippingMethod as PortalQuery['shippingMethod'] }
-            : {}),
-          subject: String(data.subject || ''),
-          vehicleRefs: Array.isArray(data.vehicleRefs)
-            ? data.vehicleRefs.map(String)
-            : [],
-          ...(typeof data.estimatedCifUsd === 'number'
-            ? { estimatedCifUsd: data.estimatedCifUsd }
-            : {}),
-          notes: String(data.notes || ''),
-          ...(data.adminNote ? { adminNote: String(data.adminNote) } : {}),
-          createdAt: String(data.createdAt || ''),
-        } satisfies PortalQuery;
-      });
+      const list = snap.docs.map((d) =>
+        mapDocToPortalQuery(d.id, d.data() as Record<string, unknown>)
+      );
       list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       onUpdate(list);
     },
@@ -984,6 +999,61 @@ export function subscribeAdminQueries(
       handleFirestoreError(error, OperationType.LIST, 'queries');
     }
   );
+}
+
+export function subscribeCustomerQueries(
+  user: User,
+  onUpdate: (queries: PortalQuery[]) => void
+): Unsubscribe {
+  const byUidMap = new Map<string, PortalQuery>();
+  const byEmailMap = new Map<string, PortalQuery>();
+
+  const emitMerged = () => {
+    const merged = new Map<string, PortalQuery>();
+    byEmailMap.forEach((q, id) => merged.set(id, q));
+    byUidMap.forEach((q, id) => merged.set(id, q));
+    const sorted = Array.from(merged.values()).sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    );
+    onUpdate(sorted);
+  };
+
+  const unsubUid = onSnapshot(
+    query(collection(db, 'queries'), where('customerUid', '==', user.uid), limit(100)),
+    (snap) => {
+      byUidMap.clear();
+      snap.docs.forEach((d) => {
+        byUidMap.set(d.id, mapDocToPortalQuery(d.id, d.data() as Record<string, unknown>));
+      });
+      emitMerged();
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'queries');
+    }
+  );
+
+  let unsubEmail: Unsubscribe = () => {};
+  const cleanEmail = (user.email || '').trim().toLowerCase();
+  if (cleanEmail && user.emailVerified) {
+    unsubEmail = onSnapshot(
+      query(collection(db, 'queries'), where('email', '==', cleanEmail), limit(100)),
+      (snap) => {
+        byEmailMap.clear();
+        snap.docs.forEach((d) => {
+          byEmailMap.set(d.id, mapDocToPortalQuery(d.id, d.data() as Record<string, unknown>));
+        });
+        emitMerged();
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'queries');
+      }
+    );
+  }
+
+  return () => {
+    unsubUid();
+    unsubEmail();
+  };
 }
 
 export async function updateQueryInFirestore(
@@ -1629,4 +1699,99 @@ export function subscribePrimaryOwnerVehicleViews(
     }
   );
 }
+
+function docDataToCustomerProfile(
+  uid: string,
+  data: Record<string, unknown>
+): CustomerProfile {
+  return {
+    uid,
+    email: String(data.email || '').trim().toLowerCase(),
+    fullName: String(data.fullName || '').trim(),
+    companyName: String(data.companyName || '').trim(),
+    phoneWhatsApp: String(data.phoneWhatsApp || '').trim(),
+    country: String(data.country || '').trim(),
+    consigneeAddress: String(data.consigneeAddress || '').trim(),
+    preferredPortId: String(data.preferredPortId || ''),
+    preferredShippingMethod:
+      data.preferredShippingMethod === 'Container (20ft)'
+        ? 'Container (20ft)'
+        : 'Ro-Ro Vessel',
+    preferredCurrency: String(data.preferredCurrency || 'USD').slice(0, 10),
+    favoriteVehicleIds: Array.isArray(data.favoriteVehicleIds)
+      ? data.favoriteVehicleIds.map(String).filter(Boolean).slice(0, 100)
+      : [],
+    updatedAt:
+      typeof data.updatedAt === 'string'
+        ? data.updatedAt
+        : undefined,
+  };
+}
+
+export async function getCustomerProfileFromFirestore(
+  uid: string
+): Promise<CustomerProfile | null> {
+  const safeUid = sanitizeVehicleId(uid);
+  const path = `customers/${safeUid}`;
+  try {
+    const snap = await getDoc(doc(db, 'customers', safeUid));
+    if (!snap.exists()) return null;
+    return docDataToCustomerProfile(safeUid, snap.data() as Record<string, unknown>);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export function subscribeCustomerProfile(
+  uid: string,
+  onUpdate: (profile: CustomerProfile | null) => void
+): Unsubscribe {
+  const safeUid = sanitizeVehicleId(uid);
+  const path = `customers/${safeUid}`;
+  return onSnapshot(
+    doc(db, 'customers', safeUid),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(null);
+        return;
+      }
+      onUpdate(docDataToCustomerProfile(safeUid, snap.data() as Record<string, unknown>));
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.GET, path);
+    }
+  );
+}
+
+export async function saveCustomerProfileToFirestore(
+  profile: CustomerProfile
+): Promise<void> {
+  const safeUid = sanitizeVehicleId(profile.uid);
+  const path = `customers/${safeUid}`;
+  const method: ShippingMethod =
+    profile.preferredShippingMethod === 'Container (20ft)'
+      ? 'Container (20ft)'
+      : 'Ro-Ro Vessel';
+  try {
+    await setDoc(doc(db, 'customers', safeUid), {
+      uid: safeUid,
+      email: (profile.email || '').trim().toLowerCase().slice(0, 160),
+      fullName: (profile.fullName || 'Buyer').trim().slice(0, 120),
+      companyName: (profile.companyName || '').trim().slice(0, 160),
+      phoneWhatsApp: (profile.phoneWhatsApp || '').trim().slice(0, 60),
+      country: (profile.country || '').trim().slice(0, 80),
+      consigneeAddress: (profile.consigneeAddress || '').trim().slice(0, 400),
+      preferredPortId: (profile.preferredPortId || '').trim().slice(0, 80),
+      preferredShippingMethod: method,
+      preferredCurrency: (profile.preferredCurrency || 'USD').trim().slice(0, 10),
+      favoriteVehicleIds: Array.from(
+        new Set((profile.favoriteVehicleIds || []).map(String).filter(Boolean))
+      ).slice(0, 100),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 

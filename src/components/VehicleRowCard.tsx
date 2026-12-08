@@ -25,6 +25,7 @@ import { useCurrency } from '../utils/currency';
 import { getPortArrivalSummary } from '../utils/portSchedule';
 import { normalizeBodyType, normalizePlainText } from '../utils/textNormalize';
 import { useNormalizedVehicleImage } from '../utils/vehicleImageTools';
+import { CurrencySelect } from './CurrencySelect';
 import { PortPickupTracker } from './PortPickupTracker';
 import { VehicleWatermark } from './VehicleWatermark';
 
@@ -798,30 +799,35 @@ export function VehicleRowCard({
         </dl>
       </div>
 
-      {/* Right Column: Add to Favorites, Vehicle Price, Total Price, Via Email & Via WhatsApp */}
+      {/* Right Column: Add to Favorites, Inline Currency Switcher, Vehicle Price, Total Price, Via Email & Via WhatsApp */}
       <div className="md:w-[232px] lg:w-[250px] shrink-0 p-3 bg-white border-t md:border-t-0 md:border-l border-slate-200 flex flex-col justify-between gap-2">
         <div>
-          {/* Top-Right Add to Favorites Button */}
-          {onToggleFavorite && (
-            <div className="flex justify-end mb-1.5">
+          {/* Top-Right Add to Favorites & Currency Controls */}
+          <div className="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-slate-100">
+            <CurrencySelect
+              id={`row-curr-${vehicle.id}`}
+              variant="card"
+              label=""
+            />
+            {onToggleFavorite && (
               <button
                 type="button"
                 onClick={() => onToggleFavorite(vehicle)}
                 aria-pressed={isFavorite}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   isFavorite
                     ? 'bg-[#FFF1F2] border-[#E11D48] text-[#E11D48]'
                     : 'bg-white border-slate-200 text-slate-800 hover:border-[#E11D48] hover:text-[#E11D48]'
                 }`}
               >
                 <Heart
-                  className={`w-3.5 h-3.5 ${isFavorite ? 'fill-[#E11D48]' : ''}`}
+                  className={`w-3 h-3 ${isFavorite ? 'fill-[#E11D48]' : ''}`}
                   aria-hidden="true"
                 />
-                <span>{isFavorite ? 'Favorited' : 'Add to Favorites'}</span>
+                <span>{isFavorite ? 'Saved' : 'Favorite'}</span>
               </button>
-            </div>
-          )}
+            )}
+          </div>
 
           {isPortBalance && vehicle.portBalanceUsd ? (
             <>

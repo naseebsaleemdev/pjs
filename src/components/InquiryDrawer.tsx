@@ -1,7 +1,14 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { CheckCircle2, Copy, Trash2, X } from 'lucide-react';
 import { calculateVehicleCif, DESTINATION_PORTS } from '../data/ports';
-import { DestinationPort, InquirySubmission, PortalQuery, ShippingMethod, Vehicle } from '../types/vehicle';
+import {
+  CustomerProfile,
+  DestinationPort,
+  InquirySubmission,
+  PortalQuery,
+  ShippingMethod,
+  Vehicle,
+} from '../types/vehicle';
 import { useCurrency } from '../utils/currency';
 
 interface InquiryDrawerProps {
@@ -10,6 +17,9 @@ interface InquiryDrawerProps {
   selectedPort: DestinationPort;
   shippingMethod: ShippingMethod;
   includeInsurance: boolean;
+  customerProfile?: CustomerProfile | null;
+  customerEmail?: string | null;
+  customerName?: string | null;
   onChangePort: (port: DestinationPort) => void;
   onChangeShippingMethod: (method: ShippingMethod) => void;
   onRemoveVehicle: (vehicleId: string) => void;
@@ -26,6 +36,9 @@ export function InquiryDrawer({
   selectedPort,
   shippingMethod,
   includeInsurance,
+  customerProfile,
+  customerEmail,
+  customerName,
   onChangePort,
   onChangeShippingMethod,
   onRemoveVehicle,
@@ -44,6 +57,17 @@ export function InquiryDrawer({
   >(null);
   const [copied, setCopied] = useState(false);
   const { currency, formatPrice } = useCurrency();
+
+  useEffect(() => {
+    const resolvedName = customerProfile?.fullName || customerName || '';
+    const resolvedCompany = customerProfile?.companyName || '';
+    const resolvedEmail = customerProfile?.email || customerEmail || '';
+    const resolvedPhone = customerProfile?.phoneWhatsApp || '';
+    if (resolvedName) setBuyerName((prev) => prev || resolvedName);
+    if (resolvedCompany) setCompanyName((prev) => prev || resolvedCompany);
+    if (resolvedEmail) setEmail((prev) => prev || resolvedEmail);
+    if (resolvedPhone) setPhoneWhatsApp((prev) => prev || resolvedPhone);
+  }, [customerProfile, customerEmail, customerName]);
 
   if (!isOpen) return null;
 

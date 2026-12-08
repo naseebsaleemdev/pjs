@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { User } from 'firebase/auth';
 import {
   Anchor,
   BookOpen,
@@ -15,11 +16,12 @@ import {
   Newspaper,
   Phone,
   Ship,
+  UserCircle2,
   X,
 } from 'lucide-react';
 import { DESTINATION_PORTS } from '../data/ports';
 import { DestinationPort, PageRoute, ShippingMethod } from '../types/vehicle';
-import { CurrencyCode, useCurrency } from '../utils/currency';
+import { CurrencySelect } from './CurrencySelect';
 
 interface NavbarProps {
   currentRoute: PageRoute;
@@ -31,6 +33,8 @@ interface NavbarProps {
   detectedLocationLabel: string | null;
   japanStockCount: number;
   portBalanceCount: number;
+  customerUser?: User | null;
+  customerName?: string | null;
   onNavigate: (route: PageRoute) => void;
   onOpenInquiry: () => void;
   onSelectPort: (port: DestinationPort) => void;
@@ -48,6 +52,8 @@ export function Navbar({
   detectedLocationLabel,
   japanStockCount,
   portBalanceCount,
+  customerUser,
+  customerName,
   onNavigate,
   onOpenInquiry,
   onSelectPort,
@@ -55,9 +61,11 @@ export function Navbar({
   onChangeShippingMethod,
 }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const { currency, currencies, setCurrency } = useCurrency();
 
   const isRoute = (name: PageRoute['name']) => currentRoute.name === name;
+  const customerButtonLabel = customerUser
+    ? (customerName || customerUser.displayName || 'My Account').split(' ')[0]
+    : 'Customer Portal';
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -139,6 +147,12 @@ export function Navbar({
     active: boolean;
     icon: typeof Ship;
   }> = [
+    {
+      route: { name: 'customer-portal' },
+      label: customerUser ? `Customer Portal (${customerButtonLabel})` : 'Customer Portal / Sign In',
+      active: isRoute('customer-portal'),
+      icon: UserCircle2,
+    },
     {
       route: { name: 'favorites' },
       label: favoriteCount > 0 ? `Saved Favorites (${favoriteCount})` : 'Saved Favorites',
@@ -383,19 +397,40 @@ export function Navbar({
                 <label htmlFor="header-currency-select" className="text-[11px] text-slate-400 whitespace-nowrap hidden sm:inline">
                   Currency:
                 </label>
-                <select
-                  id="header-currency-select"
-                  aria-label="Select display currency"
-                  value={currency}
-                  onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                  className="px-2 py-1 text-xs font-semibold bg-slate-800 border border-slate-700 rounded-md text-white focus:outline-none focus:border-[#B91C1C] cursor-pointer tabular-nums"
+                <CurrencySelect id="header-currency-select" variant="header" />
+              </div>
+
+              {/* Saved Favorites + Customer Portal Links (SBT-style utility links) */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ name: 'favorites' })}
+                  className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                    isRoute('favorites')
+                      ? 'bg-[#B91C1C] border-[#B91C1C] text-white'
+                      : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+                  }`}
                 >
-                  {currencies.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.code} ({c.symbol.trim()}) — {c.name}
-                    </option>
-                  ))}
-                </select>
+                  <Heart
+                    className={`w-3 h-3 shrink-0 ${favoriteCount > 0 ? 'fill-[#FB7185] text-[#FB7185]' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span className="hidden sm:inline">Favorites</span>
+                  <span>({favoriteCount})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ name: 'customer-portal' })}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
+                    isRoute('customer-portal')
+                      ? 'bg-[#B91C1C] border-[#B91C1C] text-white'
+                      : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-white'
+                  }`}
+                >
+                  <UserCircle2 className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                  <span>{customerUser ? `${customerButtonLabel} · Portal` : 'Customer Portal'}</span>
+                </button>
               </div>
             </div>
           </div>
@@ -592,18 +627,11 @@ export function Navbar({
                     >
                       Display Currency
                     </label>
-                    <select
+                    <CurrencySelect
                       id="mobile-currency-select"
-                      value={currency}
-                      onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                      className="w-full px-2.5 py-2 text-xs font-semibold bg-slate-800 border border-slate-700 rounded-lg text-white focus:outline-none focus:border-[#B91C1C]"
-                    >
-                      {currencies.map((c) => (
-                        <option key={c.code} value={c.code}>
-                          {c.code} ({c.symbol.trim()}) — {c.name}
-                        </option>
-                      ))}
-                    </select>
+                      variant="header"
+                      className="w-full py-2"
+                    />
                   </div>
 
                   <button

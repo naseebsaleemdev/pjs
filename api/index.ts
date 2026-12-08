@@ -20,6 +20,8 @@ import {
   pgFindAuthorizedStaffProfile,
   pgGetBlogPosts,
   pgGetChassisReports,
+  pgGetCustomerProfile,
+  pgGetCustomerQueries,
   pgGetInventorySnapshot,
   pgGetMediaSettings,
   pgGetQueries,
@@ -36,6 +38,7 @@ import {
   pgUpsertAdmin,
   pgUpsertBlogPost,
   pgUpsertChassisReport,
+  pgUpsertCustomerProfile,
   pgUpsertStaffInvite,
   pgUpsertVehicle,
   type PgAdminUserRecord,
@@ -769,10 +772,71 @@ export async function handleAdminRequest(
           sendJson(res, 400, { error: 'Buyer name and WhatsApp/phone are required.' });
           return;
         }
-        await pgCreateQuery(queryObj);
+        const token = extractBearerToken(req);
+        const fb = token ? await verifyFirebaseIdToken(token) : null;
+        const enrichedQuery = fb
+          ? { ...queryObj, customerUid: fb.uid }
+          : (() => {
+              const copy = { ...queryObj };
+              delete copy.customerUid;
+              return copy;
+            })();
+        await pgCreateQuery(enrichedQuery);
         sendJson(res, 201, { ok: true });
         return;
       }
+    }
+
+    // Customer Portal Profile & Inquiries (Buyer-scoped via Firebase ID Token)
+    if (routePath === '/customer/profile') {
+      if (!isPostgresConfigured()) {
+        sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+        return;
+      }
+      const token = extractBearerToken(req);
+      const fb = token ? await verifyFirebaseIdToken(token) : null;
+      if (!fb) {
+        sendJson(res, 401, { error: 'Buyer sign-in required.' });
+        return;
+      }
+      if (method === 'GET') {
+        const profile = await pgGetCustomerProfile(fb.uid);
+        sendJson(res, 200, { profile });
+        return;
+      }
+      if (method === 'PUT') {
+        const body = await readJsonBody(req);
+        const profileInput =
+          body.profile && typeof body.profile === 'object'
+            ? (body.profile as Record<string, unknown>)
+            : {};
+        const saved = await pgUpsertCustomerProfile(
+          fb.uid,
+          fb.email || String(profileInput.email || ''),
+          profileInput
+        );
+        sendJson(res, 200, { ok: true, profile: saved });
+        return;
+      }
+    }
+
+    if (routePath === '/customer/queries' && method === 'GET') {
+      if (!isPostgresConfigured()) {
+        sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+        return;
+      }
+      const token = extractBearerToken(req);
+      const fb = token ? await verifyFirebaseIdToken(token) : null;
+      if (!fb) {
+        sendJson(res, 401, { error: 'Buyer sign-in required.' });
+        return;
+      }
+      const queries = await pgGetCustomerQueries(
+        fb.uid,
+        fb.emailVerified ? fb.email : null
+      );
+      sendJson(res, 200, { queries });
+      return;
     }
 
     if (routePath === '/queries/clear' && method === 'POST') {

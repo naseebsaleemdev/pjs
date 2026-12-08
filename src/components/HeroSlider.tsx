@@ -3,6 +3,7 @@ import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
+  Gavel,
   Minus,
   Plus,
   RotateCcw,
@@ -37,12 +38,14 @@ interface HeroSliderProps {
   onOpenPortBalance: () => void;
   onResetFilters: () => void;
   onRequestAuction: () => void;
+  onInspectVehicle?: (vehicle: Vehicle) => void;
 }
 
 type SearchSectionKey = 'make' | 'body' | 'price' | 'year' | 'mileage';
 
 interface PromoSlide {
   id: string;
+  navLabel: string;
   tag: string;
   tagTone: 'crimson' | 'amber' | 'navy';
   headlineTop: string;
@@ -52,10 +55,16 @@ interface PromoSlide {
   ctaAction: 'stock' | 'port-deals' | 'auction' | 'suv';
   imageUrl: string;
   imageAlt: string;
-  spotlightStatLabel: string;
-  spotlightStatValue: string;
   spotlightCar?: Vehicle;
 }
+
+const UPLOADED_BANNER_IMAGES = {
+  roroRamp:
+    '/assets/aistudio/P90340167-fahrzeug-verschiffung-in-bremerhaven-03-2019-2248px_b7a897d7.jpg',
+  yokohamaYard:
+    '/assets/aistudio/108350134-1786930734502-gettyimages-874289954-dji_0288_42299444.jpeg',
+  sunsetPortCarrier: '/assets/aistudio/orig_7b430cf5.webp',
+};
 
 const BODY_TYPE_OPTIONS: BodyType[] = [
   'All',
@@ -120,6 +129,7 @@ export function HeroSlider({
   onOpenPortBalance,
   onResetFilters,
   onRequestAuction,
+  onInspectVehicle,
 }: HeroSliderProps) {
   const { formatPrice } = useCurrency();
   const priceOptions = useMemo(
@@ -161,66 +171,58 @@ export function HeroSlider({
 
   const slides: PromoSlide[] = [
     {
-      id: 'clearance-campaign',
+      id: 'roro-dispatch-loading',
+      navLabel: 'Ro-Ro Loading',
       tag: 'HOT EXPORT CAMPAIGN',
       tagTone: 'crimson',
-      headlineTop: 'JAPAN CLEARANCE DEALS',
+      headlineTop: 'DIRECT RO-RO CLEARANCE',
       headlineHighlight: `UP TO ${maxDiscountPct}% OFF FOB`,
-      subLine: `Direct Yard Prices From ${formatPrice(lowestFobUsd)} · Ready For Immediate Booking`,
-      ctaLabel: 'Shop Hot Deals',
+      subLine: `Direct Yard Prices From ${formatPrice(lowestFobUsd)} · Fast Vessel Dispatch to ${selectedPort.portName}`,
+      ctaLabel: 'Browse Export Stock',
       ctaAction: 'stock',
-      imageUrl: HERO_PORT_IMAGE,
-      imageAlt: 'Yokohama vehicle export terminal and ocean carrier vessel',
-      spotlightStatLabel: 'BEST VALUE UNIT',
-      spotlightStatValue: featuredDealCar
-        ? `${formatPrice(featuredDealCar.fobUsd)} FOB`
-        : `${formatPrice(lowestFobUsd)} FOB`,
+      imageUrl: UPLOADED_BANNER_IMAGES.roroRamp,
+      imageAlt: 'Vehicles boarding an ocean Ro-Ro car carrier stern ramp for export',
       spotlightCar: featuredDealCar,
     },
     {
-      id: 'roro-dispatch',
-      tag: 'WEEKLY VESSEL SCHEDULE',
+      id: 'yokohama-staging-yard',
+      navLabel: 'Yokohama Yard',
+      tag: 'YOKOHAMA · NAGOYA · KOBE',
       tagTone: 'amber',
+      headlineTop: 'JAPAN INSPECTED STOCK',
+      headlineHighlight: `${vehicles.length} READY YARD UNITS`,
+      subLine: 'JEVIC & JAAI Pre-Export Certified · Instant Live CIF Calculator by Port',
+      ctaLabel: 'Shop 4x4 & SUV Stock',
+      ctaAction: 'suv',
+      imageUrl: UPLOADED_BANNER_IMAGES.yokohamaYard,
+      imageAlt: 'Aerial view of Yokohama export vehicle terminal beside cargo carrier ship',
+      spotlightCar: featuredSuvCar,
+    },
+    {
+      id: 'port-balance-fleet',
+      navLabel: 'Port Deals',
+      tag: 'WEEKLY VESSEL SCHEDULE',
+      tagTone: 'navy',
       headlineTop: `YOKOHAMA → ${selectedPort.portName.toUpperCase()}`,
-      headlineHighlight: 'DIRECT RO-RO FREIGHT',
-      subLine: 'JEVIC & JAAI Pre-Export Certified · Instant Live CIF Calculator',
+      headlineHighlight: 'PORT BALANCE & IN TRANSIT',
+      subLine: `Reserve ${portBalanceCount} already-dispatched vehicles with deposit and settle balance on arrival`,
       ctaLabel: `View Port Deals (${portBalanceCount})`,
       ctaAction: 'port-deals',
-      imageUrl: '/src/assets/images/hero_roro_vessel_1795612263313.jpg',
-      imageAlt: 'Deep-sea Ro-Ro ocean carrier vessel sailing across calm waters',
-      spotlightStatLabel: 'ACTIVE PORT',
-      spotlightStatValue: selectedPort.portName,
+      imageUrl: UPLOADED_BANNER_IMAGES.sunsetPortCarrier,
+      imageAlt: 'Sunset view of large ocean car carrier docked behind export SUVs',
     },
     {
       id: 'auction-access',
-      tag: 'DIRECT AUCTION ACCESS',
-      tagTone: 'navy',
-      headlineTop: 'USS · TAA · HAA LIVE',
-      headlineHighlight: '150,000+ WEEKLY UNITS',
-      subLine: 'Bid Direct From Japanese Auction Floors With Full Inspection Sheets',
-      ctaLabel: 'Request Auction Access',
-      ctaAction: 'auction',
-      imageUrl: '/src/assets/images/hero_export_inspection_1795612263493.jpg',
-      imageAlt: 'Pre-export Japanese automotive inspection facility',
-      spotlightStatLabel: 'BUYER DESK',
-      spotlightStatValue: '0% Hidden Fees',
-    },
-    {
-      id: 'suv-fleet',
-      tag: '4x4 & COMMERCIAL STOCK',
+      navLabel: 'Live Auctions',
+      tag: 'USS · TAA · HAA LIVE',
       tagTone: 'crimson',
-      headlineTop: 'PRADO · HILUX · HIACE',
-      headlineHighlight: 'HIGH-DEMAND EXPORTS',
-      subLine: 'Inspected Diesel & Hybrid Fleet Stocked Across Yokohama & Nagoya',
-      ctaLabel: 'Browse 4x4 & Vans',
-      ctaAction: 'suv',
-      imageUrl: '/src/assets/images/hero_container_logistics_1795612264707.jpg',
-      imageAlt: 'Nagoya container and automotive shipping port terminal',
-      spotlightStatLabel: 'FEATURED STOCK',
-      spotlightStatValue: featuredSuvCar
-        ? `${featuredSuvCar.year} ${featuredSuvCar.make}`
-        : 'Toyota & Isuzu',
-      spotlightCar: featuredSuvCar,
+      headlineTop: 'DIRECT AUCTION ACCESS',
+      headlineHighlight: '150,000+ WEEKLY LOTS',
+      subLine: 'Request English-translated auction sheets & floor inspection before bidding',
+      ctaLabel: 'Open Auction Desk',
+      ctaAction: 'auction',
+      imageUrl: HERO_PORT_IMAGE,
+      imageAlt: 'Deep-sea export port logistics and car carrier terminal',
     },
   ];
 
@@ -249,7 +251,7 @@ export function HeroSlider({
 
     const timer = window.setInterval(() => {
       setActiveIndex((prev) => (prev + 1) % slides.length);
-    }, 5500);
+    }, 6000);
 
     return () => window.clearInterval(timer);
   }, [isHovered, slides.length]);
@@ -373,7 +375,7 @@ export function HeroSlider({
 
   return (
     <section
-      aria-label="Pjs Venture Export Campaign Slider"
+      aria-label="PJS Ventures Export Campaign Slider"
       aria-roledescription="carousel"
       tabIndex={0}
       onKeyDown={handleKeyDown}
@@ -385,8 +387,8 @@ export function HeroSlider({
       onBlur={() => setIsHovered(false)}
       className="relative w-full bg-slate-900 border-b border-slate-200 overflow-hidden focus:outline-none"
     >
-      <div className="relative min-h-[430px] lg:min-h-[455px] flex items-center">
-        {/* Bright Full-Bleed Promotional Background Slides */}
+      <div className="relative min-h-[430px] lg:min-h-[465px] flex items-stretch">
+        {/* Full-Bleed Vibrant Maritime & Yard Photography Slides */}
         {slides.map((slide, idx) => {
           const isActive = idx === activeIndex;
           const hasError = failedImages[slide.id];
@@ -416,21 +418,20 @@ export function HeroSlider({
                 </div>
               )}
 
-              {/* Light Editorial Vignette Only — Keeps Photography Crisp & Bright Like BE FORWARD / SBT */}
+              {/* Subtle Bottom & Right Directional Gradient Scrim (Leaves Vessels & Yards Clear) */}
               <div
                 aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-r from-slate-950/35 via-slate-950/25 to-slate-950/65"
+                className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-slate-950/15 lg:bg-gradient-to-l lg:from-slate-950/85 lg:via-slate-950/35 lg:to-slate-950/15"
               />
             </div>
           );
         })}
 
-        {/* Foreground Split: SBT-Style Stacked Search Box (Left) + Promotional Ad Banner Card (Right) */}
-        <div className="relative z-10 w-full max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-6">
+        {/* Foreground Split: Left SBT-Style Quick Search Panel + Unboxed Editorial Hero Display */}
+        <div className="relative z-10 w-full max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col justify-center">
+          <div className="flex flex-col lg:flex-row items-stretch lg:items-end justify-between gap-6">
             {/* Left Floating Stacked Search Card */}
-            <div className="w-full lg:w-[365px] shrink-0 bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden text-slate-900">
-              {/* Card Header */}
+            <div className="w-full lg:w-[355px] shrink-0 bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden text-slate-900">
               <div className="bg-[#0F172A] px-4 py-2.5 text-white flex items-center justify-between gap-2">
                 <div className="flex items-baseline gap-1.5">
                   <span className="font-display text-base font-bold tabular-nums text-white">
@@ -797,37 +798,64 @@ export function HeroSlider({
               </div>
             </div>
 
-            {/* Right Promotional Ad Banner Zone (BE FORWARD / SBT Japan / Car Junction Style — No Corporate Paragraph Clutter) */}
-            <div className="flex-1 min-w-0 flex flex-col justify-between gap-6 lg:items-end text-left lg:text-right">
-              {/* Crisp Graphic Ad Callout Card */}
-              <div className="max-w-xl w-full lg:ml-auto bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-2xl p-5 sm:p-6 shadow-2xl">
+            {/* Right Clean Unboxed Promotional Overlay — Photography Shines Through Full-Bleed */}
+            <div className="flex-1 min-w-0 flex flex-col justify-end lg:items-end text-left lg:text-right gap-5 pb-1">
+              <div className="max-w-xl w-full lg:ml-auto space-y-3">
                 <div className="flex flex-wrap items-center lg:justify-end gap-2">
                   <span
-                    className={`inline-block px-2.5 py-0.5 rounded text-[11px] font-extrabold tracking-wider uppercase ${tagStyleMap[currentSlide.tagTone]}`}
+                    className={`inline-block px-2.5 py-0.5 rounded text-[11px] font-extrabold tracking-wider uppercase shadow-sm ${tagStyleMap[currentSlide.tagTone]}`}
                   >
                     {currentSlide.tag}
                   </span>
-                  <span className="text-[11px] font-mono font-semibold text-amber-300 uppercase tracking-wide">
-                    {currentSlide.spotlightStatLabel}: {currentSlide.spotlightStatValue}
-                  </span>
                 </div>
 
-                <h1 className="mt-3 font-display text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight text-white uppercase leading-[1.08]">
+                <h1 className="font-display text-3xl sm:text-4xl lg:text-[42px] font-black tracking-tight text-white uppercase leading-[1.05] drop-shadow-[0_3px_14px_rgba(2,6,23,0.85)]">
                   <span className="block text-slate-100 text-lg sm:text-xl font-bold tracking-wide">
                     {currentSlide.headlineTop}
                   </span>
-                  <span className="block text-amber-300 mt-0.5">
+                  <span className="block text-amber-300 mt-1">
                     {currentSlide.headlineHighlight}
                   </span>
                 </h1>
 
-                <p className="mt-2 text-xs sm:text-sm font-medium text-slate-200">
+                <p className="text-xs sm:text-sm font-semibold text-white/95 drop-shadow-[0_2px_8px_rgba(2,6,23,0.9)]">
                   {currentSlide.subLine}
                 </p>
 
-                {/* Optional Compact Featured Deal Spotlight Mini-Strip (Ad-style Merchandising) */}
+                {/* Primary & Secondary Action Strip */}
+                <div className="pt-1 flex flex-wrap items-center lg:justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleSlideCta(currentSlide.ctaAction)}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-bold uppercase tracking-wide text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-lg"
+                  >
+                    <span>{currentSlide.ctaLabel}</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onRequestAuction}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold uppercase tracking-wide text-white bg-slate-950/65 hover:bg-slate-950/90 border border-white/30 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Gavel className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                    <span>Auction Desk</span>
+                  </button>
+                </div>
+
+                {/* Compact Featured Unit Strip (Clickable when vehicle detail callback exists) */}
                 {currentSlide.spotlightCar && (
-                  <div className="mt-4 p-2.5 rounded-xl bg-white/10 border border-white/15 flex items-center justify-between gap-3 text-left">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onInspectVehicle && currentSlide.spotlightCar) {
+                        onInspectVehicle(currentSlide.spotlightCar);
+                      } else {
+                        handleBrowseInventory();
+                      }
+                    }}
+                    className="mt-2 ml-auto w-full sm:w-auto sm:min-w-[330px] max-w-md p-2.5 rounded-xl bg-slate-950/75 hover:bg-slate-950/90 border border-white/20 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer shadow-lg"
+                  >
                     <div className="flex items-center gap-3 min-w-0">
                       <img
                         src={
@@ -836,7 +864,7 @@ export function HeroSlider({
                           currentSlide.imageUrl
                         }
                         alt={`${currentSlide.spotlightCar.year} ${currentSlide.spotlightCar.make} ${currentSlide.spotlightCar.model}`}
-                        className="w-16 h-11 rounded-lg object-cover shrink-0 bg-slate-800"
+                        className="w-16 h-11 rounded-md object-cover shrink-0 bg-slate-800"
                       />
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-white truncate">
@@ -849,7 +877,7 @@ export function HeroSlider({
                         </p>
                       </div>
                     </div>
-                    <div className="text-right shrink-0">
+                    <div className="text-right shrink-0 pl-2 border-l border-white/15">
                       <span className="block text-[10px] uppercase tracking-wider text-amber-300 font-bold">
                         FOB Price
                       </span>
@@ -857,27 +885,16 @@ export function HeroSlider({
                         {formatPrice(currentSlide.spotlightCar.fobUsd)}
                       </span>
                     </div>
-                  </div>
-                )}
-
-                <div className="mt-4 flex flex-wrap items-center lg:justify-end gap-3">
-                  <button
-                    type="button"
-                    onClick={() => handleSlideCta(currentSlide.ctaAction)}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-bold uppercase tracking-wide text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-md"
-                  >
-                    <span>{currentSlide.ctaLabel}</span>
-                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </button>
-                </div>
+                )}
               </div>
 
-              {/* Clean Minimal Ad-Slider Controls (Dots + Prev/Next Chevrons Only) */}
-              <div className="flex items-center justify-between lg:justify-end gap-4 w-full max-w-xl lg:ml-auto">
+              {/* Clean Slide Switcher Tabs + Prev/Next Controls */}
+              <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3 w-full">
                 <div
-                  className="flex items-center gap-2"
+                  className="flex flex-wrap items-center gap-1.5"
                   role="tablist"
-                  aria-label="Choose promotional slide"
+                  aria-label="Choose promotional banner"
                 >
                   {slides.map((slide, idx) => {
                     const active = idx === activeIndex;
@@ -887,14 +904,15 @@ export function HeroSlider({
                         type="button"
                         role="tab"
                         aria-selected={active}
-                        aria-label={slide.headlineTop}
                         onClick={() => setActiveIndex(idx)}
-                        className={`h-2 rounded-full transition-all cursor-pointer ${
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
                           active
-                            ? 'w-8 bg-amber-400'
-                            : 'w-2.5 bg-white/45 hover:bg-white/80'
+                            ? 'bg-amber-400 text-slate-950 shadow-sm'
+                            : 'bg-slate-950/60 text-white/85 hover:bg-slate-950/85 hover:text-white border border-white/15'
                         }`}
-                      />
+                      >
+                        {slide.navLabel}
+                      </button>
                     );
                   })}
                 </div>
@@ -904,7 +922,7 @@ export function HeroSlider({
                     type="button"
                     onClick={goPrev}
                     aria-label="Previous promotion"
-                    className="w-8 h-8 rounded-full bg-slate-950/65 hover:bg-slate-950 text-white border border-white/25 flex items-center justify-center transition-colors cursor-pointer"
+                    className="w-8 h-8 rounded-full bg-slate-950/70 hover:bg-slate-950 text-white border border-white/25 flex items-center justify-center transition-colors cursor-pointer"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
@@ -912,7 +930,7 @@ export function HeroSlider({
                     type="button"
                     onClick={goNext}
                     aria-label="Next promotion"
-                    className="w-8 h-8 rounded-full bg-slate-950/65 hover:bg-slate-950 text-white border border-white/25 flex items-center justify-center transition-colors cursor-pointer"
+                    className="w-8 h-8 rounded-full bg-slate-950/70 hover:bg-slate-950 text-white border border-white/25 flex items-center justify-center transition-colors cursor-pointer"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>

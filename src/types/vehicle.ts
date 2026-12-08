@@ -45,6 +45,28 @@ export type FooterPageSlug =
   | 'bank-information'
   | 'sitemap';
 
+export type CustomerPortalTab =
+  | 'overview'
+  | 'inquiries'
+  | 'favorites'
+  | 'auction'
+  | 'profile';
+
+export interface CustomerProfile {
+  uid: string;
+  email: string;
+  fullName: string;
+  companyName: string;
+  phoneWhatsApp: string;
+  country: string;
+  consigneeAddress: string;
+  preferredPortId: string;
+  preferredShippingMethod: ShippingMethod;
+  preferredCurrency: string;
+  favoriteVehicleIds: string[];
+  updatedAt?: string;
+}
+
 export type PageRoute =
   | { name: 'home' }
   | { name: 'used-cars' }
@@ -53,6 +75,7 @@ export type PageRoute =
   | { name: 'car'; vehicleId: string }
   | { name: 'compare' }
   | { name: 'favorites' }
+  | { name: 'customer-portal'; tab?: CustomerPortalTab }
   | { name: 'auction' }
   | { name: 'how-to-buy' }
   | { name: 'ports' }
@@ -299,6 +322,7 @@ export type QueryStatus = 'New' | 'Proforma Sent' | 'Completed';
 export interface PortalQuery {
   id: string;
   referenceId: string;
+  customerUid?: string;
   type: QueryType;
   status: QueryStatus;
   buyerName: string;

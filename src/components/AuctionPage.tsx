@@ -1,10 +1,13 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { CheckCircle2, Gavel } from 'lucide-react';
 import { DESTINATION_PORTS } from '../data/ports';
-import { DestinationPort, PortalQuery } from '../types/vehicle';
+import { CustomerProfile, DestinationPort, PortalQuery } from '../types/vehicle';
 
 interface AuctionPageProps {
   selectedPort: DestinationPort;
+  customerProfile?: CustomerProfile | null;
+  customerEmail?: string | null;
+  customerName?: string | null;
   onSubmitAuctionQuery: (
     query: Omit<PortalQuery, 'id' | 'referenceId' | 'status' | 'createdAt'>
   ) => PortalQuery;
@@ -25,7 +28,13 @@ const AUCTION_GRADES = [
   { grade: 'Grade R / RA', exterior: 'Repaired outer panel; verified roadworthy', interior: 'Budget export option' },
 ];
 
-export function AuctionPage({ selectedPort, onSubmitAuctionQuery }: AuctionPageProps) {
+export function AuctionPage({
+  selectedPort,
+  customerProfile,
+  customerEmail,
+  customerName,
+  onSubmitAuctionQuery,
+}: AuctionPageProps) {
   const [targetVehicle, setTargetVehicle] = useState('');
   const [targetYear, setTargetYear] = useState('2020 or Newer');
   const [minGrade, setMinGrade] = useState('Grade 4.5+');
@@ -36,6 +45,15 @@ export function AuctionPage({ selectedPort, onSubmitAuctionQuery }: AuctionPageP
   const [phoneWhatsApp, setPhoneWhatsApp] = useState('');
   const [notes, setNotes] = useState('');
   const [submitted, setSubmitted] = useState<PortalQuery | null>(null);
+
+  useEffect(() => {
+    const resolvedName = customerProfile?.fullName || customerName || '';
+    const resolvedEmail = customerProfile?.email || customerEmail || '';
+    const resolvedPhone = customerProfile?.phoneWhatsApp || '';
+    if (resolvedName) setBuyerName((prev) => prev || resolvedName);
+    if (resolvedEmail) setEmail((prev) => prev || resolvedEmail);
+    if (resolvedPhone) setPhoneWhatsApp((prev) => prev || resolvedPhone);
+  }, [customerProfile, customerEmail, customerName]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();

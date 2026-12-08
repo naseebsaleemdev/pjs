@@ -44,6 +44,7 @@ import {
   normalizePlainText,
 } from '../utils/textNormalize';
 import { useNormalizedVehicleImage } from '../utils/vehicleImageTools';
+import { CurrencySelect } from './CurrencySelect';
 import { PortPickupTracker } from './PortPickupTracker';
 import { VehicleWatermark } from './VehicleWatermark';
 
@@ -464,42 +465,50 @@ export function VehicleSinglePage({
           </div>
         </div>
 
-        <div className="flex items-baseline gap-6 shrink-0 border-t md:border-t-0 pt-3 md:pt-0 border-slate-100">
-          {isPortBalance && hasPortBalanceSplit ? (
-            <>
-              <div>
-                <span className="block text-[11px] text-slate-500">Original Shipped CIF</span>
-                <span className="font-mono text-lg font-medium text-slate-400 line-through tabular-nums">
-                  {formatPrice(originalShippedCifUsd)}
-                </span>
-              </div>
-              <div>
-                <span className="block text-[11px] text-[#B91C1C] font-semibold">
-                  Remaining Balance ({vehicle.portBalancePort})
-                </span>
-                <span className="font-mono text-2xl font-bold text-[#B91C1C] tabular-nums">
-                  {formatPrice(balanceDueUsd)}
-                </span>
-              </div>
-            </>
-          ) : (
-            <>
-              <div>
-                <span className="block text-[11px] text-slate-500">FOB Price</span>
-                <span className="font-mono text-2xl font-bold text-slate-950 tabular-nums">
-                  {formatPrice(vehicle.fobUsd)}
-                </span>
-              </div>
-              <div>
-                <span className="block text-[11px] text-slate-500">
-                  {isPortBalance ? `Port Balance (${vehicle.portBalancePort})` : `Total CIF (${selectedPort.portName})`}
-                </span>
-                <span className="font-mono text-2xl font-bold text-[#B91C1C] tabular-nums">
-                  {formatPrice(balanceDueUsd)}
-                </span>
-              </div>
-            </>
-          )}
+        <div className="flex flex-wrap items-center gap-5 shrink-0 border-t md:border-t-0 pt-3 md:pt-0 border-slate-100">
+          <CurrencySelect
+            id="single-headline-currency"
+            variant="calculator"
+            label="Currency"
+          />
+
+          <div className="flex items-baseline gap-6">
+            {isPortBalance && hasPortBalanceSplit ? (
+              <>
+                <div>
+                  <span className="block text-[11px] text-slate-500">Original Shipped CIF</span>
+                  <span className="font-mono text-lg font-medium text-slate-400 line-through tabular-nums">
+                    {formatPrice(originalShippedCifUsd)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[11px] text-[#B91C1C] font-semibold">
+                    Remaining Balance ({vehicle.portBalancePort})
+                  </span>
+                  <span className="font-mono text-2xl font-bold text-[#B91C1C] tabular-nums">
+                    {formatPrice(balanceDueUsd)}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div>
+                  <span className="block text-[11px] text-slate-500">FOB Price</span>
+                  <span className="font-mono text-2xl font-bold text-slate-950 tabular-nums">
+                    {formatPrice(vehicle.fobUsd)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[11px] text-slate-500">
+                    {isPortBalance ? `Port Balance (${vehicle.portBalancePort})` : `Total CIF (${selectedPort.portName})`}
+                  </span>
+                  <span className="font-mono text-2xl font-bold text-[#B91C1C] tabular-nums">
+                    {formatPrice(balanceDueUsd)}
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
@@ -883,6 +892,16 @@ export function VehicleSinglePage({
 
                 {/* Pricing Summary Box matching reference */}
                 <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/70 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                    <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      Release Price Breakdown
+                    </span>
+                    <CurrencySelect
+                      id="single-pb-currency"
+                      variant="card"
+                      label="Currency"
+                    />
+                  </div>
                   <div className="flex justify-between items-baseline text-sm">
                     <span className="text-slate-600">Original Shipped CIF</span>
                     <span className="font-mono text-slate-400 line-through tabular-nums">
@@ -1067,28 +1086,37 @@ export function VehicleSinglePage({
               </div>
 
               <div className="p-5 space-y-4">
-                <div>
-                  <label
-                    htmlFor="single-port-select"
-                    className="block text-xs font-semibold text-slate-700 mb-1"
-                  >
-                    Destination Country / Port
-                  </label>
-                  <select
-                    id="single-port-select"
-                    value={selectedPort.id}
-                    onChange={(e) => {
-                      const found = DESTINATION_PORTS.find((p) => p.id === e.target.value);
-                      if (found) onChangePort(found);
-                    }}
-                    className="w-full px-3 py-2 text-xs font-medium bg-[#F8F9FA] border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#B91C1C]"
-                  >
-                    {DESTINATION_PORTS.map((port) => (
-                      <option key={port.id} value={port.id}>
-                        {port.country} — {port.portName} ({port.transitDays})
-                      </option>
-                    ))}
-                  </select>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                  <div className="sm:col-span-2">
+                    <label
+                      htmlFor="single-port-select"
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                    >
+                      Destination Country / Port
+                    </label>
+                    <select
+                      id="single-port-select"
+                      value={selectedPort.id}
+                      onChange={(e) => {
+                        const found = DESTINATION_PORTS.find((p) => p.id === e.target.value);
+                        if (found) onChangePort(found);
+                      }}
+                      className="w-full px-3 py-2 text-xs font-medium bg-[#F8F9FA] border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#B91C1C]"
+                    >
+                      {DESTINATION_PORTS.map((port) => (
+                        <option key={port.id} value={port.id}>
+                          {port.country} — {port.portName} ({port.transitDays})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <CurrencySelect
+                    id="single-cif-currency"
+                    variant="calculator"
+                    label="Currency"
+                    className="w-full"
+                  />
                 </div>
 
                 <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg">

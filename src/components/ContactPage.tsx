@@ -1,10 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Building2, CheckCircle2, Mail, MapPin, Phone } from 'lucide-react';
 import { DESTINATION_PORTS } from '../data/ports';
-import { DestinationPort, PortalQuery } from '../types/vehicle';
+import { CustomerProfile, DestinationPort, PortalQuery } from '../types/vehicle';
 
 interface ContactPageProps {
   selectedPort: DestinationPort;
+  customerProfile?: CustomerProfile | null;
+  customerEmail?: string | null;
+  customerName?: string | null;
   onSubmitContactQuery: (
     query: Omit<PortalQuery, 'id' | 'referenceId' | 'status' | 'createdAt'>
   ) => PortalQuery;
@@ -12,6 +15,9 @@ interface ContactPageProps {
 
 export function ContactPage({
   selectedPort,
+  customerProfile,
+  customerEmail,
+  customerName,
   onSubmitContactQuery,
 }: ContactPageProps) {
   const [buyerName, setBuyerName] = useState('');
@@ -26,6 +32,17 @@ export function ContactPage({
   useEffect(() => {
     setPortId(selectedPort.id);
   }, [selectedPort.id]);
+
+  useEffect(() => {
+    const resolvedName = customerProfile?.fullName || customerName || '';
+    const resolvedCompany = customerProfile?.companyName || '';
+    const resolvedEmail = customerProfile?.email || customerEmail || '';
+    const resolvedPhone = customerProfile?.phoneWhatsApp || '';
+    if (resolvedName) setBuyerName((prev) => prev || resolvedName);
+    if (resolvedCompany) setCompanyName((prev) => prev || resolvedCompany);
+    if (resolvedEmail) setEmail((prev) => prev || resolvedEmail);
+    if (resolvedPhone) setPhoneWhatsApp((prev) => prev || resolvedPhone);
+  }, [customerProfile, customerEmail, customerName]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();

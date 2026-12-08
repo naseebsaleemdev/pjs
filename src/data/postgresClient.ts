@@ -13,6 +13,7 @@ import {
 import {
   BlogPost,
   ChassisInspectionReport,
+  CustomerProfile,
   MAX_VEHICLE_GALLERY_PHOTOS,
   PortalQuery,
   QueryStatus,
@@ -379,10 +380,56 @@ export async function pgClientFetchQueries(): Promise<PortalQuery[]> {
 export async function pgClientCreateQuery(item: PortalQuery): Promise<void> {
   const res = await fetch('/api/queries', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(await getBearerHeaders()),
+    },
     body: JSON.stringify({ query: item }),
   });
   await parseJsonResponse<{ ok: boolean }>(res);
+}
+
+export async function pgClientFetchCustomerQueries(
+  user?: User | null
+): Promise<PortalQuery[]> {
+  const headers = await getBearerHeaders(user);
+  if (!headers.Authorization) return [];
+  const res = await fetch('/api/customer/queries', {
+    cache: 'no-store',
+    headers,
+  });
+  const data = await parseJsonResponse<{ queries?: PortalQuery[] }>(res);
+  return Array.isArray(data.queries) ? data.queries : [];
+}
+
+export async function pgClientFetchCustomerProfile(
+  user?: User | null
+): Promise<CustomerProfile | null> {
+  const headers = await getBearerHeaders(user);
+  if (!headers.Authorization) return null;
+  const res = await fetch('/api/customer/profile', {
+    cache: 'no-store',
+    headers,
+  });
+  const data = await parseJsonResponse<{ profile?: CustomerProfile | null }>(res);
+  return data.profile || null;
+}
+
+export async function pgClientSaveCustomerProfile(
+  profile: CustomerProfile,
+  user?: User | null
+): Promise<CustomerProfile> {
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(await getBearerHeaders(user)),
+  };
+  const res = await fetch('/api/customer/profile', {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ profile }),
+  });
+  const data = await parseJsonResponse<{ profile: CustomerProfile }>(res);
+  return data.profile;
 }
 
 export async function pgClientUpdateQueryStatus(

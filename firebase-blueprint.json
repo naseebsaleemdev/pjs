@@ -126,6 +126,7 @@
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "referenceId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "customerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "type": { "type": "string", "enum": ["Vehicle Inquiry", "Proforma Cart", "Auction Request", "General Contact"] },
         "status": { "type": "string", "enum": ["New", "Proforma Sent", "Completed"] },
         "buyerName": { "type": "string", "minLength": 1, "maxLength": 120 },
@@ -292,6 +293,26 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["vehicleId", "viewCount", "updatedAt"]
+    },
+    "CustomerProfile": {
+      "title": "CustomerProfile",
+      "description": "Buyer account preferences, consignee shipping address, and synced favorite vehicles in Customer Portal.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "companyName": { "type": "string", "maxLength": 160 },
+        "phoneWhatsApp": { "type": "string", "maxLength": 60 },
+        "country": { "type": "string", "maxLength": 80 },
+        "consigneeAddress": { "type": "string", "maxLength": 400 },
+        "preferredPortId": { "type": "string", "maxLength": 80 },
+        "preferredShippingMethod": { "type": "string", "enum": ["Ro-Ro Vessel", "Container (20ft)"] },
+        "preferredCurrency": { "type": "string", "maxLength": 10 },
+        "favoriteVehicleIds": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "favoriteVehicleIds", "updatedAt"]
     }
   },
   "firestore": {
@@ -313,7 +334,7 @@
     },
     "/queries/{queryId}": {
       "schema": { "$ref": "#/entities/PortalQuery" },
-      "description": "Buyer inquiry submissions; public create allowed, read/update/delete restricted to admins."
+      "description": "Buyer inquiry submissions; public create allowed, read allowed for owning buyer or admins, update/delete restricted to admins."
     },
     "/blogPosts/{postId}": {
       "schema": { "$ref": "#/entities/BlogPost" },
@@ -334,6 +355,10 @@
     "/vehicle_views/{vehicleId}": {
       "schema": { "$ref": "#/entities/VehicleViewStats" },
       "description": "Private visitor view counters per vehicle; public increment-by-one allowed, read and delete strictly restricted to primary owner."
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/CustomerProfile" },
+      "description": "Buyer profile, consignee preferences, and synced favorites owned strictly by request.auth.uid."
     }
   }
 }

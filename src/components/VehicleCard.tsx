@@ -4,6 +4,7 @@ import { DestinationPort, ShippingMethod, Vehicle } from '../types/vehicle';
 import { useCurrency } from '../utils/currency';
 import { getPortArrivalSummary } from '../utils/portSchedule';
 import { normalizePlainText } from '../utils/textNormalize';
+import { CurrencySelect } from './CurrencySelect';
 import { PortPickupTracker } from './PortPickupTracker';
 import { VehicleImageCarousel } from './VehicleImageCarousel';
 
@@ -126,6 +127,16 @@ export function VehicleCard({
 
         {/* FOB + Live CIF / Port Balance Pricing & Actions */}
         <div>
+          <div className="mb-2 flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100">
+            <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">
+              Pricing Currency
+            </span>
+            <CurrencySelect
+              id={`card-curr-${vehicle.id}`}
+              variant="card"
+              label=""
+            />
+          </div>
           {arrivalInfo.isPortBalance ? (
             <div className="space-y-3">
               {arrivalInfo.formattedDate && (

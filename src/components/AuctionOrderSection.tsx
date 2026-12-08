@@ -1,10 +1,12 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { CheckCircle2, Gavel } from 'lucide-react';
 import { DESTINATION_PORTS } from '../data/ports';
 import { DestinationPort, PortalQuery } from '../types/vehicle';
 
 interface AuctionOrderSectionProps {
   selectedPort: DestinationPort;
+  customerEmail?: string | null;
+  customerName?: string | null;
   onSubmitAuctionQuery: (
     query: Omit<PortalQuery, 'id' | 'referenceId' | 'status' | 'createdAt'>
   ) => PortalQuery;
@@ -12,6 +14,8 @@ interface AuctionOrderSectionProps {
 
 export function AuctionOrderSection({
   selectedPort,
+  customerEmail,
+  customerName,
   onSubmitAuctionQuery,
 }: AuctionOrderSectionProps) {
   const [targetVehicle, setTargetVehicle] = useState('');
@@ -22,13 +26,19 @@ export function AuctionOrderSection({
   const [contactEmail, setContactEmail] = useState('');
   const [submittedRef, setSubmittedRef] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (customerEmail) {
+      setContactEmail((prev) => prev || customerEmail);
+    }
+  }, [customerEmail]);
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!targetVehicle.trim() || !contactEmail.trim()) return;
     const port = DESTINATION_PORTS.find((p) => p.id === portId) || selectedPort;
     const created = onSubmitAuctionQuery({
       type: 'Auction Request',
-      buyerName: 'Auction Desk Lead',
+      buyerName: customerName?.trim() || 'Auction Desk Lead',
       companyName: 'Direct Portal Inquiry',
       email: contactEmail.trim(),
       phoneWhatsApp: contactEmail.trim(),

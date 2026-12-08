@@ -208,13 +208,14 @@ service cloud.firestore {
         'notes', 'createdAt', 'createdAtTs'
       ]) &&
       data.keys().hasOnly([
-        'id', 'referenceId', 'type', 'status', 'buyerName', 'companyName',
+        'id', 'referenceId', 'customerUid', 'type', 'status', 'buyerName', 'companyName',
         'email', 'phoneWhatsApp', 'destinationPort', 'shippingMethod',
         'subject', 'vehicleRefs', 'estimatedCifUsd', 'notes', 'adminNote',
         'createdAt', 'createdAtTs'
       ]) &&
       isValidId(data.id) &&
       data.referenceId is string && data.referenceId.size() >= 1 && data.referenceId.size() <= 40 &&
+      (!('customerUid' in data) || isValidId(data.customerUid)) &&
       data.type in ['Vehicle Inquiry', 'Proforma Cart', 'Auction Request', 'General Contact'] &&
       data.status in ['New', 'Proforma Sent', 'Completed'] &&
       data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 120 &&
@@ -339,6 +340,33 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
+    function isValidCustomerProfile(data, customerId) {
+      return data.keys().hasAll([
+        'uid', 'email', 'fullName', 'favoriteVehicleIds', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'email', 'fullName', 'companyName', 'phoneWhatsApp',
+        'country', 'consigneeAddress', 'preferredPortId',
+        'preferredShippingMethod', 'preferredCurrency',
+        'favoriteVehicleIds', 'updatedAt'
+      ]) &&
+      isValidId(customerId) &&
+      data.uid == customerId &&
+      data.email is string && data.email.size() <= 160 &&
+      data.fullName is string && data.fullName.size() <= 120 &&
+      (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 160)) &&
+      (!('phoneWhatsApp' in data) || (data.phoneWhatsApp is string && data.phoneWhatsApp.size() <= 60)) &&
+      (!('country' in data) || (data.country is string && data.country.size() <= 80)) &&
+      (!('consigneeAddress' in data) || (data.consigneeAddress is string && data.consigneeAddress.size() <= 400)) &&
+      (!('preferredPortId' in data) || (data.preferredPortId is string && data.preferredPortId.size() <= 80)) &&
+      (!('preferredShippingMethod' in data) || data.preferredShippingMethod in ['Ro-Ro Vessel', 'Container (20ft)']) &&
+      (!('preferredCurrency' in data) || (data.preferredCurrency is string && data.preferredCurrency.size() <= 10)) &&
+      data.favoriteVehicleIds is list &&
+      data.favoriteVehicleIds.size() <= 100 &&
+      (data.favoriteVehicleIds.size() == 0 || data.favoriteVehicleIds[0] is string) &&
+      data.updatedAt == request.time;
+    }
+
     // Storefront Vehicles (Public read, Admin write)
     match /vehicles/{vehicleId} {
       allow get: if isValidId(vehicleId);
@@ -395,14 +423,22 @@ service cloud.firestore {
       allow delete: if isPrimaryOwner() && isValidId(settingId) && settingId == 'cloudinary';
     }
 
-    // Buyer Inquiries (Public create, Admin-only read/update/delete for PII isolation)
+    function isQueryOwner() {
+      return isSignedIn() && (
+        ('customerUid' in existing() && existing().customerUid == request.auth.uid) ||
+        (request.auth.token.email_verified == true && existing().email is string && existing().email == request.auth.token.email.lower())
+      );
+    }
+
+    // Buyer Inquiries (Public create, Admin or owning buyer read, Admin-only update/delete)
     match /queries/{queryId} {
-      allow get: if isAdmin() && isValidId(queryId);
-      allow list: if isAdmin();
+      allow get: if isValidId(queryId) && (isAdmin() || isQueryOwner());
+      allow list: if isAdmin() || isQueryOwner();
       allow create: if isValidId(queryId) &&
         incoming().id == queryId &&
         incoming().status == 'New' &&
         incoming().createdAtTs == request.time &&
+        (!('customerUid' in incoming()) || (isSignedIn() && incoming().customerUid == request.auth.uid)) &&
         isValidPortalQuery(incoming());
       allow update: if isAdmin() && isValidId(queryId) &&
         isValidPortalQuery(incoming()) &&
@@ -497,6 +533,18 @@ service cloud.firestore {
         incoming().viewCount == existing().viewCount + 1 &&
         incoming().diff(existing()).affectedKeys().hasOnly(['viewCount', 'updatedAt']);
       allow delete: if isPrimaryOwner() && isValidId(vehicleId);
+    }
+
+    // Buyer Account Profiles & Export Preferences (Owner-only read/write, Admin read/delete)
+    match /customers/{customerId} {
+      allow get: if isValidId(customerId) && ((isSignedIn() && request.auth.uid == customerId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(customerId) && request.auth.uid == customerId &&
+        isValidCustomerProfile(incoming(), customerId);
+      allow update: if isSignedIn() && isValidId(customerId) && request.auth.uid == customerId &&
+        isValidCustomerProfile(incoming(), customerId) &&
+        incoming().uid == existing().uid;
+      allow delete: if isValidId(customerId) && ((isSignedIn() && request.auth.uid == customerId) || isAdmin());
     }
   }
 }
