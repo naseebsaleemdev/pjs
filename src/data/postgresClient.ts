@@ -772,3 +772,29 @@ export async function pgClientFetchVehicleViews(): Promise<
   return data.views && typeof data.views === 'object' ? data.views : {};
 }
 
+export async function pgClientRecordCustomerLogin(user: User): Promise<void> {
+  const headers = await getBearerHeaders(user);
+  if (!headers.Authorization) return;
+  await fetch('/api/customer/login-ping', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...headers,
+    },
+    body: JSON.stringify({
+      fullName: user.displayName || '',
+      photoUrl: user.photoURL || '',
+    }),
+  });
+}
+
+export async function pgClientFetchAllCustomers(): Promise<CustomerProfile[]> {
+  assertPrimaryOwner();
+  const res = await fetch('/api/customers', {
+    cache: 'no-store',
+    headers: await getBearerHeaders(),
+  });
+  const data = await parseJsonResponse<{ customers?: CustomerProfile[] }>(res);
+  return Array.isArray(data.customers) ? data.customers : [];
+}
+

@@ -277,6 +277,10 @@ export function CustomerPortalPage({
         preferredShippingMethod,
         preferredCurrency,
         favoriteVehicleIds: favoriteIds,
+        loginCount: customerProfile?.loginCount,
+        firstLoginAt: customerProfile?.firstLoginAt,
+        lastLoginAt: customerProfile?.lastLoginAt,
+        photoUrl: customerUser.photoURL || customerProfile?.photoUrl,
       };
       await onSaveProfile(nextProfile);
       onSelectPort(chosenPort);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type FormEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type FormEvent } from 'react';
 import {
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -10,20 +10,27 @@ import {
   Car,
   CheckCircle2,
   Copy,
+  Download,
   Edit3,
   ExternalLink,
   Eye,
   FileText,
+  Globe,
+  Heart,
   ImagePlus,
   Inbox,
   KeyRound,
   Lock,
   LogOut,
+  Mail,
+  MessageCircle,
   Plus,
   PlusCircle,
   Search,
   ShieldCheck,
+  Ship,
   Trash2,
+  UserCheck,
   UserPlus,
   Users,
   X,
@@ -45,6 +52,7 @@ import {
   removeStaffInvite,
   saveMediaSettingsToFirestore,
   subscribeMediaSettings,
+  subscribePrimaryOwnerCustomers,
   subscribePrimaryOwnerVehicleViews,
   updateCloudAdmin,
   updateStaffInvite,
@@ -59,6 +67,7 @@ import {
   pgClientDeleteAdmin,
   pgClientDeleteInvite,
   pgClientDeleteMediaSettings,
+  pgClientFetchAllCustomers,
   pgClientFetchMediaSettings,
   pgClientFetchVehicleViews,
   pgClientListAdmins,
@@ -89,6 +98,7 @@ import {
   BlogCategory,
   BlogPost,
   BodyType,
+  CustomerProfile,
   MAX_VEHICLE_GALLERY_PHOTOS,
   PortalQuery,
   PortTrackingStage,
@@ -158,6 +168,7 @@ interface AdminPortalPageProps {
     | 'add-car'
     | 'inventory'
     | 'blog-posts'
+    | 'customers'
     | 'users';
   editVehicleId?: string;
   editBlogPostId?: string;
@@ -236,7 +247,7 @@ export function AdminPortalPage({
   onUnsavedChange,
 }: AdminPortalPageProps) {
   const [activeTab, setActiveTab] = useState<
-    'queries' | 'add-car' | 'inventory' | 'blog-posts' | 'users'
+    'queries' | 'add-car' | 'inventory' | 'blog-posts' | 'customers' | 'users'
   >(initialTab);
 
   useEffect(() => {
@@ -295,6 +306,18 @@ export function AdminPortalPage({
   const [vehicleViewsMap, setVehicleViewsMap] = useState<
     Record<string, VehicleViewStatsRecord>
   >({});
+
+  // Customer Login Registry & Buyer CRM (STRICTLY Primary Owner: prosigtechnologies@gmail.com)
+  const [customersList, setCustomersList] = useState<CustomerProfile[]>([]);
+  const [customersLoading, setCustomersLoading] = useState(false);
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [customerSegment, setCustomerSegment] = useState<
+    'all' | 'with-inquiries' | 'with-favorites' | 'repeat-logins' | 'incomplete'
+  >('all');
+  const [customerSort, setCustomerSort] = useState<
+    'latest-login' | 'most-logins' | 'most-favorites' | 'name-asc'
+  >('latest-login');
+  const [expandedCustomerUid, setExpandedCustomerUid] = useState<string | null>(null);
 
   // WordPress-Style Blog CMS State
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
@@ -720,6 +743,56 @@ export function AdminPortalPage({
         setVehicleViewsMap(views);
       },
       () => {}
+    );
+  }, [isFirebaseAdmin, canManageUsers, isPostgresMode]);
+
+  // Guard: Non-owner staff cannot view the Customer Logins tab even via direct URL
+  useEffect(() => {
+    if (activeTab === 'customers' && !canManageUsers) {
+      setActiveTab('queries');
+    }
+  }, [activeTab, canManageUsers]);
+
+  // Customer Portal Logins & Profiles Subscription (STRICTLY Primary Owner: prosigtechnologies@gmail.com)
+  useEffect(() => {
+    if (!isFirebaseAdmin || !canManageUsers) {
+      setCustomersList([]);
+      setCustomersLoading(false);
+      setExpandedCustomerUid(null);
+      return;
+    }
+
+    setCustomersLoading(true);
+    if (isPostgresMode) {
+      let cancelled = false;
+      const loadPgCustomers = () => {
+        pgClientFetchAllCustomers()
+          .then((list) => {
+            if (!cancelled) {
+              setCustomersList(list);
+              setCustomersLoading(false);
+            }
+          })
+          .catch(() => {
+            if (!cancelled) setCustomersLoading(false);
+          });
+      };
+      loadPgCustomers();
+      const timer = window.setInterval(loadPgCustomers, 30000);
+      return () => {
+        cancelled = true;
+        window.clearInterval(timer);
+      };
+    }
+
+    return subscribePrimaryOwnerCustomers(
+      (list) => {
+        setCustomersList(list);
+        setCustomersLoading(false);
+      },
+      () => {
+        setCustomersLoading(false);
+      }
     );
   }, [isFirebaseAdmin, canManageUsers, isPostgresMode]);
 
@@ -1600,15 +1673,17 @@ export function AdminPortalPage({
   };
 
   const requestSwitchTab = (
-    nextTab: 'queries' | 'add-car' | 'inventory' | 'blog-posts' | 'users',
+    nextTab: 'queries' | 'add-car' | 'inventory' | 'blog-posts' | 'customers' | 'users',
     afterSwitch?: () => void
   ) => {
+    if (nextTab === 'customers' && !canManageUsers) return;
     if (nextTab === activeTab && !afterSwitch) return;
     const labels: Record<typeof nextTab, string> = {
       queries: 'Form Queries',
       'add-car': 'Add New Car',
       inventory: 'Manage Stock',
       'blog-posts': 'Blog Posts',
+      customers: 'Customer Logins',
       users: 'User Details',
     };
     runWithUnsavedGuard(labels[nextTab], () => {
@@ -2232,7 +2307,9 @@ export function AdminPortalPage({
                     ? 'Manage Stock'
                     : activeTab === 'blog-posts'
                       ? 'WordPress-Style Blog Manager'
-                      : 'Staff User Details'}
+                      : activeTab === 'customers'
+                        ? 'Registered Buyer Logins & Profiles'
+                        : 'Staff User Details'}
             </p>
             <h1 className="font-display text-xl font-bold text-slate-950 mt-0.5">
               PJS Ventures Export Operations Console
@@ -2356,6 +2433,26 @@ export function AdminPortalPage({
               </span>
             </button>
 
+            {canManageUsers && (
+              <button
+                type="button"
+                onClick={() => requestSwitchTab('customers')}
+                className={`w-full px-3 py-2.5 rounded-lg flex items-center justify-between text-left transition-colors cursor-pointer ${
+                  activeTab === 'customers'
+                    ? 'bg-red-50 text-[#B91C1C] font-semibold'
+                    : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <UserCheck className="w-4 h-4" aria-hidden="true" />
+                  <span>Customer Logins</span>
+                </span>
+                <span className="font-mono text-xs tabular-nums">
+                  {customersList.length}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => requestSwitchTab('users')}
@@ -2401,6 +2498,26 @@ export function AdminPortalPage({
                 {blogPosts.filter((b) => b.status === 'Published').length}
               </span>
             </div>
+            {canManageUsers && (
+              <>
+                <div className="pt-2 border-t border-slate-100 flex justify-between">
+                  <span className="text-slate-500">Customer Logins</span>
+                  <button
+                    type="button"
+                    onClick={() => requestSwitchTab('customers')}
+                    className="font-mono font-bold text-slate-950 hover:text-[#B91C1C] tabular-nums cursor-pointer"
+                  >
+                    {customersList.length}
+                  </button>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Total Car Views</span>
+                  <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {totalStockViews.toLocaleString()}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         </aside>
 
@@ -5670,6 +5787,725 @@ export function AdminPortalPage({
               )}
             </div>
           )}
+
+          {/* TAB 5: CUSTOMER LOGINS & BUYER CRM DIRECTORY (STRICTLY PRIMARY OWNER ONLY) */}
+          {activeTab === 'customers' && canManageUsers && (() => {
+            const nowMs = Date.now();
+            const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+            const enrichedCustomers = customersList.map((customer) => {
+              const lowerEmail = customer.email.trim().toLowerCase();
+              const linkedInquiries = queries.filter(
+                (q) =>
+                  q.customerUid === customer.uid ||
+                  (lowerEmail &&
+                    q.email &&
+                    q.email.trim().toLowerCase() === lowerEmail)
+              );
+              const linkedFavorites = customer.favoriteVehicleIds
+                .map((fid) => vehicles.find((v) => v.id === fid))
+                .filter((v): v is Vehicle => Boolean(v));
+              const port = DESTINATION_PORTS.find(
+                (p) => p.id === customer.preferredPortId
+              );
+              const loginCount =
+                typeof customer.loginCount === 'number' && customer.loginCount >= 1
+                  ? customer.loginCount
+                  : 1;
+              const lastTs = Date.parse(
+                customer.lastLoginAt || customer.updatedAt || ''
+              ) || 0;
+              const isActiveWeek = lastTs > 0 && nowMs - lastTs <= sevenDaysMs;
+              const hasCompleteContact = Boolean(
+                customer.phoneWhatsApp.trim() && customer.country.trim()
+              );
+              return {
+                customer,
+                linkedInquiries,
+                linkedFavorites,
+                port,
+                loginCount,
+                lastTs,
+                isActiveWeek,
+                hasCompleteContact,
+              };
+            });
+
+            const totalBuyerSessions = enrichedCustomers.reduce(
+              (sum, item) => sum + item.loginCount,
+              0
+            );
+            const activeThisWeekCount = enrichedCustomers.filter(
+              (item) => item.isActiveWeek
+            ).length;
+            const repeatVisitorsCount = enrichedCustomers.filter(
+              (item) => item.loginCount >= 2
+            ).length;
+            const highIntentCount = enrichedCustomers.filter(
+              (item) =>
+                item.linkedInquiries.length > 0 ||
+                item.linkedFavorites.length > 0
+            ).length;
+
+            const countryCounts = new Map<string, number>();
+            for (const item of enrichedCustomers) {
+              const cName = item.customer.country.trim();
+              if (cName) {
+                countryCounts.set(cName, (countryCounts.get(cName) || 0) + 1);
+              }
+            }
+            let topCountryLabel = '—';
+            let topCountryCount = 0;
+            countryCounts.forEach((cnt, name) => {
+              if (cnt > topCountryCount) {
+                topCountryCount = cnt;
+                topCountryLabel = name;
+              }
+            });
+
+            const filteredCustomers = enrichedCustomers
+              .filter(({ customer, linkedInquiries, linkedFavorites, loginCount, hasCompleteContact }) => {
+                if (customerSegment === 'with-inquiries' && linkedInquiries.length === 0) {
+                  return false;
+                }
+                if (customerSegment === 'with-favorites' && linkedFavorites.length === 0) {
+                  return false;
+                }
+                if (customerSegment === 'repeat-logins' && loginCount < 2) {
+                  return false;
+                }
+                if (customerSegment === 'incomplete' && hasCompleteContact) {
+                  return false;
+                }
+                if (!customerSearch.trim()) return true;
+                const q = customerSearch.trim().toLowerCase();
+                const hay = [
+                  customer.fullName,
+                  customer.email,
+                  customer.companyName,
+                  customer.phoneWhatsApp,
+                  customer.country,
+                  customer.consigneeAddress,
+                  customer.preferredPortId,
+                  customer.uid,
+                ]
+                  .join(' ')
+                  .toLowerCase();
+                return hay.includes(q);
+              })
+              .sort((a, b) => {
+                if (customerSort === 'most-logins') {
+                  return b.loginCount - a.loginCount || b.lastTs - a.lastTs;
+                }
+                if (customerSort === 'most-favorites') {
+                  return (
+                    b.linkedFavorites.length - a.linkedFavorites.length ||
+                    b.linkedInquiries.length - a.linkedInquiries.length
+                  );
+                }
+                if (customerSort === 'name-asc') {
+                  return a.customer.fullName.localeCompare(b.customer.fullName);
+                }
+                return b.lastTs - a.lastTs;
+              });
+
+            const formatDateTime = (iso?: string) => {
+              if (!iso) return '—';
+              const d = new Date(iso);
+              if (Number.isNaN(d.getTime())) return '—';
+              return d.toLocaleString('en-US', {
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              });
+            };
+
+            const handleExportCustomersCsv = () => {
+              const escapeCsv = (val: string | number) => {
+                const s = String(val ?? '');
+                if (/[",\n\r]/.test(s)) {
+                  return `"${s.replace(/"/g, '""')}"`;
+                }
+                return s;
+              };
+              const headers = [
+                'Full Name',
+                'Email',
+                'Company',
+                'WhatsApp / Phone',
+                'Country',
+                'Preferred Port',
+                'Shipping Method',
+                'Currency',
+                'Consignee Address',
+                'Login Count',
+                'First Login',
+                'Last Login',
+                'Favorites Count',
+                'Inquiries Count',
+              ];
+              const rows = filteredCustomers.map((item) => [
+                item.customer.fullName,
+                item.customer.email,
+                item.customer.companyName,
+                item.customer.phoneWhatsApp,
+                item.customer.country,
+                item.port
+                  ? `${item.port.portName}, ${item.port.country}`
+                  : item.customer.preferredPortId,
+                item.customer.preferredShippingMethod,
+                item.customer.preferredCurrency,
+                item.customer.consigneeAddress,
+                item.loginCount,
+                item.customer.firstLoginAt || '',
+                item.customer.lastLoginAt || item.customer.updatedAt || '',
+                item.linkedFavorites.length,
+                item.linkedInquiries.length,
+              ]);
+              const csvContent = [
+                headers.map(escapeCsv).join(','),
+                ...rows.map((r) => r.map(escapeCsv).join(',')),
+              ].join('\n');
+              const blob = new Blob([csvContent], {
+                type: 'text/csv;charset=utf-8;',
+              });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `pjs-customers-${new Date().toISOString().slice(0, 10)}.csv`;
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+              URL.revokeObjectURL(url);
+            };
+
+            return (
+              <div className="space-y-5">
+                {/* Private Owner Header Banner */}
+                <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <Lock className="w-4 h-4 text-[#B91C1C]" aria-hidden="true" />
+                      <h2 className="font-display text-lg font-bold text-slate-950">
+                        Registered Customer Logins &amp; Buyer Directory
+                      </h2>
+                    </div>
+                    <p className="text-xs text-slate-600">
+                      Private Store Owner CRM — visible strictly to{' '}
+                      <span className="font-mono font-semibold text-slate-900">
+                        {PRIMARY_ADMIN_EMAIL}
+                      </span>
+                      . Hidden from all other staff &amp; Super Admins.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={filteredCustomers.length === 0}
+                    onClick={handleExportCustomersCsv}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-[#F8F9FA] hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Export CSV ({filteredCustomers.length})</span>
+                  </button>
+                </div>
+
+                {/* Owner-Only Customer Analytics KPI Strip */}
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                  <div className="bg-white border border-slate-200 rounded-xl p-4">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      Logged-In Customers
+                    </p>
+                    <p className="mt-1 font-mono text-2xl font-bold text-slate-950 tabular-nums">
+                      {customersList.length}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500 font-mono tabular-nums">
+                      {totalBuyerSessions} total buyer logins
+                    </p>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-xl p-4">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      Active Last 7 Days
+                    </p>
+                    <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">
+                      {activeThisWeekCount}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      Recent portal sign-ins
+                    </p>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-xl p-4">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      Repeat Buyers (2+)
+                    </p>
+                    <p className="mt-1 font-mono text-2xl font-bold text-slate-950 tabular-nums">
+                      {repeatVisitorsCount}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      Returning accounts
+                    </p>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-xl p-4">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      High-Intent Leads
+                    </p>
+                    <p className="mt-1 font-mono text-2xl font-bold text-[#B91C1C] tabular-nums">
+                      {highIntentCount}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      Inquired or saved cars
+                    </p>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-xl p-4 col-span-2 lg:col-span-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      Top Buyer Country
+                    </p>
+                    <p className="mt-1 font-display text-lg font-bold text-slate-950 truncate">
+                      {topCountryLabel}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500 font-mono tabular-nums">
+                      {topCountryCount > 0
+                        ? `${topCountryCount} buyer(s)`
+                        : 'No country saved yet'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Search, Segment Filters & Sort Toolbar */}
+                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div className="relative flex-1 max-w-md">
+                      <Search
+                        className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="text"
+                        value={customerSearch}
+                        onChange={(e) => setCustomerSearch(e.target.value)}
+                        placeholder="Search customer name, email, WhatsApp, company, country..."
+                        className="w-full pl-9 pr-3 py-2 text-xs bg-[#F8F9FA] border border-slate-300 rounded-lg focus:outline-none focus:border-[#B91C1C]"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-2 text-xs">
+                      <label htmlFor="customer-sort" className="text-slate-600 font-medium">
+                        Sort:
+                      </label>
+                      <select
+                        id="customer-sort"
+                        value={customerSort}
+                        onChange={(e) =>
+                          setCustomerSort(
+                            e.target.value as
+                              | 'latest-login'
+                              | 'most-logins'
+                              | 'most-favorites'
+                              | 'name-asc'
+                          )
+                        }
+                        className="px-3 py-2 bg-[#F8F9FA] border border-slate-300 rounded-lg text-slate-900 font-medium focus:outline-none focus:border-[#B91C1C]"
+                      >
+                        <option value="latest-login">Latest Login</option>
+                        <option value="most-logins">Most Logins</option>
+                        <option value="most-favorites">Most Favorites</option>
+                        <option value="name-asc">Name (A–Z)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    {[
+                      { id: 'all', label: `All Customers (${enrichedCustomers.length})` },
+                      {
+                        id: 'with-inquiries',
+                        label: `Submitted Inquiries (${
+                          enrichedCustomers.filter((i) => i.linkedInquiries.length > 0).length
+                        })`,
+                      },
+                      {
+                        id: 'with-favorites',
+                        label: `Saved Favorites (${
+                          enrichedCustomers.filter((i) => i.linkedFavorites.length > 0).length
+                        })`,
+                      },
+                      {
+                        id: 'repeat-logins',
+                        label: `Repeat Logins (${repeatVisitorsCount})`,
+                      },
+                      {
+                        id: 'incomplete',
+                        label: `Missing WhatsApp/Country (${
+                          enrichedCustomers.filter((i) => !i.hasCompleteContact).length
+                        })`,
+                      },
+                    ].map((seg) => (
+                      <button
+                        key={seg.id}
+                        type="button"
+                        onClick={() =>
+                          setCustomerSegment(
+                            seg.id as
+                              | 'all'
+                              | 'with-inquiries'
+                              | 'with-favorites'
+                              | 'repeat-logins'
+                              | 'incomplete'
+                          )
+                        }
+                        className={`px-3 py-1.5 font-semibold rounded-md border transition-colors cursor-pointer ${
+                          customerSegment === seg.id
+                            ? 'bg-slate-950 text-white border-slate-950'
+                            : 'bg-[#F8F9FA] text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {seg.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Customers Directory Table */}
+                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  {customersLoading && customersList.length === 0 ? (
+                    <div className="p-10 text-center text-xs text-slate-500">
+                      Loading registered buyer profiles...
+                    </div>
+                  ) : filteredCustomers.length === 0 ? (
+                    <div className="p-10 text-center space-y-2">
+                      <UserCheck
+                        className="w-8 h-8 text-slate-300 mx-auto"
+                        aria-hidden="true"
+                      />
+                      <p className="font-display text-sm font-bold text-slate-900">
+                        {customersList.length === 0
+                          ? 'No customers have logged in yet'
+                          : 'No customers match this filter'}
+                      </p>
+                      <p className="text-xs text-slate-500 max-w-md mx-auto">
+                        {customersList.length === 0
+                          ? 'As soon as buyers sign in via the Customer Portal, their account details, WhatsApp, preferred port, login count, and saved cars appear here automatically.'
+                          : 'Try clearing the search term or switching back to All Customers.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-[#F8F9FA] text-slate-600 border-b border-slate-200">
+                          <tr>
+                            <th className="py-3 px-4 font-semibold">Customer &amp; Company</th>
+                            <th className="py-3 px-4 font-semibold">WhatsApp &amp; Port</th>
+                            <th className="py-3 px-4 font-semibold">Logins &amp; Last Seen</th>
+                            <th className="py-3 px-4 font-semibold">Portal Activity</th>
+                            <th className="py-3 px-4 font-semibold text-right">Follow-Up</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {filteredCustomers.map(
+                            ({
+                              customer,
+                              linkedInquiries,
+                              linkedFavorites,
+                              port,
+                              loginCount,
+                              isActiveWeek,
+                            }) => {
+                              const isExpanded = expandedCustomerUid === customer.uid;
+                              const waDigits = customer.phoneWhatsApp.replace(/[^0-9]/g, '');
+                              const initials = (customer.fullName || customer.email || 'B')
+                                .trim()
+                                .slice(0, 2)
+                                .toUpperCase();
+                              return (
+                                <Fragment key={customer.uid}>
+                                  <tr
+                                    className={`transition-colors ${
+                                      isExpanded ? 'bg-slate-50' : 'hover:bg-slate-50/70'
+                                    }`}
+                                  >
+                                    <td className="py-3.5 px-4 align-top">
+                                      <div className="flex items-start gap-2.5">
+                                        {customer.photoUrl ? (
+                                          <img
+                                            src={customer.photoUrl}
+                                            alt={customer.fullName}
+                                            referrerPolicy="no-referrer"
+                                            className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+                                          />
+                                        ) : (
+                                          <div className="w-8 h-8 rounded-lg bg-slate-900 text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+                                            {initials}
+                                          </div>
+                                        )}
+                                        <div className="min-w-0">
+                                          <div className="flex items-center gap-1.5 flex-wrap">
+                                            <span className="font-semibold text-slate-950">
+                                              {customer.fullName || 'Registered Buyer'}
+                                            </span>
+                                            {isActiveWeek && (
+                                              <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded">
+                                                Active 7d
+                                              </span>
+                                            )}
+                                          </div>
+                                          <p className="font-mono text-[11px] text-slate-600 break-all">
+                                            {customer.email || 'No email'}
+                                          </p>
+                                          {customer.companyName && (
+                                            <p className="text-[11px] text-slate-500 mt-0.5">
+                                              {customer.companyName}
+                                            </p>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </td>
+
+                                    <td className="py-3.5 px-4 align-top">
+                                      <div className="space-y-0.5">
+                                        <p className="font-mono font-semibold text-slate-900">
+                                          {customer.phoneWhatsApp || '—'}
+                                        </p>
+                                        <p className="text-slate-600 flex items-center gap-1">
+                                          <Globe className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
+                                          <span>{customer.country || 'Country not set'}</span>
+                                        </p>
+                                        <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                                          <Ship className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
+                                          <span>
+                                            {port
+                                              ? `${port.portName} · ${customer.preferredShippingMethod}`
+                                              : customer.preferredShippingMethod}
+                                          </span>
+                                        </p>
+                                      </div>
+                                    </td>
+
+                                    <td className="py-3.5 px-4 align-top whitespace-nowrap">
+                                      <p className="font-mono font-bold text-slate-950 tabular-nums">
+                                        {loginCount} {loginCount === 1 ? 'login' : 'logins'}
+                                      </p>
+                                      <p className="text-[11px] text-slate-600 mt-0.5 tabular-nums">
+                                        Last: {formatDateTime(customer.lastLoginAt || customer.updatedAt)}
+                                      </p>
+                                      <p className="text-[10px] text-slate-400 tabular-nums">
+                                        First: {formatDateTime(customer.firstLoginAt)}
+                                      </p>
+                                    </td>
+
+                                    <td className="py-3.5 px-4 align-top whitespace-nowrap">
+                                      <div className="flex flex-col gap-1">
+                                        <span className="inline-flex items-center gap-1 text-slate-800 font-mono tabular-nums">
+                                          <Heart className="w-3 h-3 text-[#B91C1C]" aria-hidden="true" />
+                                          <span>{linkedFavorites.length} saved car(s)</span>
+                                        </span>
+                                        <span className="inline-flex items-center gap-1 text-slate-800 font-mono tabular-nums">
+                                          <Inbox className="w-3 h-3 text-slate-500" aria-hidden="true" />
+                                          <span>{linkedInquiries.length} inquiry(ies)</span>
+                                        </span>
+                                        <span className="text-[10px] font-mono text-slate-500">
+                                          Currency: {customer.preferredCurrency || 'USD'}
+                                        </span>
+                                      </div>
+                                    </td>
+
+                                    <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
+                                      <div className="inline-flex items-center gap-1.5">
+                                        {waDigits && (
+                                          <a
+                                            href={`https://wa.me/${waDigits}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            title="Chat on WhatsApp"
+                                            className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded cursor-pointer"
+                                          >
+                                            <MessageCircle className="w-3 h-3" aria-hidden="true" />
+                                            <span>WhatsApp</span>
+                                          </a>
+                                        )}
+                                        {customer.email && (
+                                          <a
+                                            href={`mailto:${encodeURIComponent(customer.email)}`}
+                                            title="Email customer"
+                                            className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded cursor-pointer"
+                                          >
+                                            <Mail className="w-3 h-3" aria-hidden="true" />
+                                            <span>Email</span>
+                                          </a>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setExpandedCustomerUid(
+                                              isExpanded ? null : customer.uid
+                                            )
+                                          }
+                                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded border cursor-pointer ${
+                                            isExpanded
+                                              ? 'bg-slate-950 text-white border-slate-950'
+                                              : 'bg-white text-slate-900 border-slate-300 hover:bg-slate-100'
+                                          }`}
+                                        >
+                                          <Eye className="w-3 h-3" aria-hidden="true" />
+                                          <span>{isExpanded ? 'Hide Details' : 'Full Details'}</span>
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+
+                                  {isExpanded && (
+                                    <tr key={`${customer.uid}-detail`} className="bg-[#F8F9FA]">
+                                      <td colSpan={5} className="p-4 border-t border-slate-200">
+                                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                                          {/* 1. Consignee & Full Account Data */}
+                                          <div className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2">
+                                            <p className="font-display font-bold text-slate-950 text-xs border-b border-slate-100 pb-1.5">
+                                              Buyer Consignee &amp; Export Profile
+                                            </p>
+                                            <dl className="space-y-1.5 text-[11px]">
+                                              <div className="flex justify-between gap-2">
+                                                <dt className="text-slate-500">Customer UID:</dt>
+                                                <dd className="font-mono text-slate-800 break-all text-right">
+                                                  {customer.uid}
+                                                </dd>
+                                              </div>
+                                              <div className="flex justify-between gap-2">
+                                                <dt className="text-slate-500">Company:</dt>
+                                                <dd className="font-semibold text-slate-900 text-right">
+                                                  {customer.companyName || 'Not provided'}
+                                                </dd>
+                                              </div>
+                                              <div className="flex justify-between gap-2">
+                                                <dt className="text-slate-500">WhatsApp:</dt>
+                                                <dd className="font-mono font-semibold text-slate-900 text-right">
+                                                  {customer.phoneWhatsApp || 'Not provided'}
+                                                </dd>
+                                              </div>
+                                              <div className="flex justify-between gap-2">
+                                                <dt className="text-slate-500">Destination Port:</dt>
+                                                <dd className="font-semibold text-slate-900 text-right">
+                                                  {port
+                                                    ? `${port.portName}, ${port.country}`
+                                                    : customer.preferredPortId || 'Not selected'}
+                                                </dd>
+                                              </div>
+                                              <div className="flex justify-between gap-2">
+                                                <dt className="text-slate-500">Freight &amp; Currency:</dt>
+                                                <dd className="font-mono text-slate-900 text-right">
+                                                  {customer.preferredShippingMethod} · {customer.preferredCurrency || 'USD'}
+                                                </dd>
+                                              </div>
+                                              <div className="pt-1 border-t border-slate-100">
+                                                <dt className="text-slate-500 mb-0.5">Consignee Address:</dt>
+                                                <dd className="text-slate-800 whitespace-pre-line bg-[#F8F9FA] border border-slate-200 rounded p-2">
+                                                  {customer.consigneeAddress || 'No consignee address saved yet.'}
+                                                </dd>
+                                              </div>
+                                            </dl>
+                                          </div>
+
+                                          {/* 2. Saved Favorite Vehicles */}
+                                          <div className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2">
+                                            <p className="font-display font-bold text-slate-950 text-xs border-b border-slate-100 pb-1.5">
+                                              Saved Favorite Vehicles ({linkedFavorites.length})
+                                            </p>
+                                            {linkedFavorites.length === 0 ? (
+                                              <p className="text-[11px] text-slate-500 py-4 text-center">
+                                                No active stock vehicles saved in favorites.
+                                              </p>
+                                            ) : (
+                                              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                                                {linkedFavorites.map((fav) => (
+                                                  <div
+                                                    key={fav.id}
+                                                    className="p-2 border border-slate-200 rounded flex items-center justify-between gap-2 bg-[#F8F9FA]"
+                                                  >
+                                                    <div className="min-w-0">
+                                                      <p className="font-semibold text-slate-950 truncate">
+                                                        {fav.year} {fav.make} {fav.model}
+                                                      </p>
+                                                      <p className="font-mono text-[10px] text-slate-500 tabular-nums">
+                                                        {fav.stockNo} · FOB ${fav.fobUsd.toLocaleString()}
+                                                      </p>
+                                                    </div>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => onViewVehiclePage(fav)}
+                                                      className="px-2 py-1 text-[10px] font-semibold text-[#B91C1C] bg-white border border-slate-200 hover:bg-red-50 rounded shrink-0 cursor-pointer"
+                                                    >
+                                                      View Car
+                                                    </button>
+                                                  </div>
+                                                ))}
+                                              </div>
+                                            )}
+                                          </div>
+
+                                          {/* 3. Linked Inquiries & Proforma Requests */}
+                                          <div className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2">
+                                            <p className="font-display font-bold text-slate-950 text-xs border-b border-slate-100 pb-1.5">
+                                              Submitted Inquiries ({linkedInquiries.length})
+                                            </p>
+                                            {linkedInquiries.length === 0 ? (
+                                              <p className="text-[11px] text-slate-500 py-4 text-center">
+                                                No inquiries matched to this buyer yet.
+                                              </p>
+                                            ) : (
+                                              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                                                {linkedInquiries.map((inq) => (
+                                                  <div
+                                                    key={inq.id}
+                                                    className="p-2 border border-slate-200 rounded bg-[#F8F9FA] space-y-1"
+                                                  >
+                                                    <div className="flex items-center justify-between gap-2">
+                                                      <span className="font-mono font-bold text-slate-950">
+                                                        {inq.referenceId}
+                                                      </span>
+                                                      <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded border border-slate-300 bg-white text-slate-800">
+                                                        {inq.status}
+                                                      </span>
+                                                    </div>
+                                                    <p className="text-[11px] font-medium text-slate-800 truncate">
+                                                      {inq.subject}
+                                                    </p>
+                                                    <div className="flex items-center justify-between text-[10px] text-slate-500">
+                                                      <span>{inq.destinationPort}</span>
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                          setSelectedQueryId(inq.id);
+                                                          requestSwitchTab('queries');
+                                                        }}
+                                                        className="font-semibold text-[#B91C1C] hover:underline cursor-pointer"
+                                                      >
+                                                        Open Inquiry →
+                                                      </button>
+                                                    </div>
+                                                  </div>
+                                                ))}
+                                              </div>
+                                            )}
+                                          </div>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  )}
+                                </Fragment>
+                              );
+                            }
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </div>
 

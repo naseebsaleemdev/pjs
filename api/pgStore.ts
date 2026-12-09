@@ -975,14 +975,36 @@ export async function pgUpsertCustomerProfile(
   await ensurePgSchema();
   const pool = getPgPool();
   const safeUid = sanitizePgId(uid);
-  const cleanEmail = String(email || profile.email || '')
+  const existing = await pgGetCustomerProfile(safeUid);
+  const cleanEmail = String(email || profile.email || existing?.email || '')
     .trim()
     .toLowerCase()
     .slice(0, 160);
+  const nowIso = new Date().toISOString();
+  const existingLoginCount = Number(existing?.loginCount);
+  const incomingLoginCount = Number(profile.loginCount);
+  const loginCount =
+    Number.isFinite(incomingLoginCount) && incomingLoginCount >= 1
+      ? Math.floor(incomingLoginCount)
+      : Number.isFinite(existingLoginCount) && existingLoginCount >= 1
+        ? Math.floor(existingLoginCount)
+        : 1;
+  const firstLoginAt = String(
+    profile.firstLoginAt || existing?.firstLoginAt || nowIso
+  ).slice(0, 60);
+  const lastLoginAt = String(
+    profile.lastLoginAt || existing?.lastLoginAt || nowIso
+  ).slice(0, 60);
+  const photoUrl = String(
+    profile.photoUrl || existing?.photoUrl || ''
+  )
+    .trim()
+    .slice(0, 500);
+
   const payload: Record<string, unknown> = {
     uid: safeUid,
     email: cleanEmail,
-    fullName: String(profile.fullName || 'Buyer').trim().slice(0, 120),
+    fullName: String(profile.fullName || existing?.fullName || 'Buyer').trim().slice(0, 120),
     companyName: String(profile.companyName || '').trim().slice(0, 160),
     phoneWhatsApp: String(profile.phoneWhatsApp || '').trim().slice(0, 60),
     country: String(profile.country || '').trim().slice(0, 80),
@@ -1000,7 +1022,11 @@ export async function pgUpsertCustomerProfile(
           new Set(profile.favoriteVehicleIds.map(String).filter(Boolean))
         ).slice(0, 100)
       : [],
-    updatedAt: new Date().toISOString(),
+    loginCount,
+    firstLoginAt,
+    lastLoginAt,
+    ...(photoUrl ? { photoUrl } : {}),
+    updatedAt: nowIso,
   };
 
   await pool.query(
@@ -1013,5 +1039,96 @@ export async function pgUpsertCustomerProfile(
     [safeUid, cleanEmail, JSON.stringify(payload)]
   );
   return payload;
+}
+
+export async function pgRecordCustomerLogin(
+  uid: string,
+  email: string,
+  displayName?: string,
+  photoUrl?: string
+): Promise<Record<string, unknown>> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const safeUid = sanitizePgId(uid);
+  const existing = await pgGetCustomerProfile(safeUid);
+  const cleanEmail = String(email || existing?.email || '')
+    .trim()
+    .toLowerCase()
+    .slice(0, 160);
+  const nowIso = new Date().toISOString();
+  const existingCount = Number(existing?.loginCount);
+  const nextLoginCount =
+    Number.isFinite(existingCount) && existingCount >= 1
+      ? Math.floor(existingCount) + 1
+      : 1;
+  const cleanPhotoUrl = String(photoUrl || existing?.photoUrl || '')
+    .trim()
+    .slice(0, 500);
+  const existingName = String(existing?.fullName || '').trim();
+  const resolvedName =
+    existingName && existingName !== 'Buyer'
+      ? existingName
+      : String(displayName || 'Registered Buyer').trim().slice(0, 120);
+
+  const payload: Record<string, unknown> = {
+    uid: safeUid,
+    email: cleanEmail,
+    fullName: resolvedName || 'Registered Buyer',
+    companyName: String(existing?.companyName || '').trim().slice(0, 160),
+    phoneWhatsApp: String(existing?.phoneWhatsApp || '').trim().slice(0, 60),
+    country: String(existing?.country || '').trim().slice(0, 80),
+    consigneeAddress: String(existing?.consigneeAddress || '').trim().slice(0, 400),
+    preferredPortId: String(existing?.preferredPortId || '').trim().slice(0, 80),
+    preferredShippingMethod:
+      existing?.preferredShippingMethod === 'Container (20ft)'
+        ? 'Container (20ft)'
+        : 'Ro-Ro Vessel',
+    preferredCurrency: String(existing?.preferredCurrency || 'USD').trim().slice(0, 10),
+    favoriteVehicleIds: Array.isArray(existing?.favoriteVehicleIds)
+      ? Array.from(
+          new Set(existing.favoriteVehicleIds.map(String).filter(Boolean))
+        ).slice(0, 100)
+      : [],
+    loginCount: nextLoginCount,
+    firstLoginAt: String(existing?.firstLoginAt || existing?.updatedAt || nowIso).slice(0, 60),
+    lastLoginAt: nowIso,
+    ...(cleanPhotoUrl ? { photoUrl: cleanPhotoUrl } : {}),
+    updatedAt: nowIso,
+  };
+
+  await pool.query(
+    `INSERT INTO pg_customers (uid, email, data, updated_at)
+     VALUES ($1, $2, $3::jsonb, NOW())
+     ON CONFLICT (uid) DO UPDATE SET
+       email = EXCLUDED.email,
+       data = EXCLUDED.data,
+       updated_at = NOW()`,
+    [safeUid, cleanEmail, JSON.stringify(payload)]
+  );
+  return payload;
+}
+
+export async function pgListAllCustomers(): Promise<Record<string, unknown>[]> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const res = await pool.query(
+    `SELECT uid, email, data, updated_at FROM pg_customers ORDER BY updated_at DESC`
+  );
+  return res.rows.map((r) => {
+    const data =
+      r.data && typeof r.data === 'object'
+        ? (r.data as Record<string, unknown>)
+        : {};
+    const updatedIso =
+      r.updated_at instanceof Date
+        ? r.updated_at.toISOString()
+        : String(data.updatedAt || '');
+    return {
+      ...data,
+      uid: String(data.uid || r.uid || ''),
+      email: String(data.email || r.email || ''),
+      updatedAt: String(data.updatedAt || updatedIso),
+    };
+  });
 }
 

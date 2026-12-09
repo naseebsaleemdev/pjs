@@ -29,7 +29,9 @@ import {
   pgGetVehiclePhotos,
   pgIncrementVehicleView,
   pgListAdmins,
+  pgListAllCustomers,
   pgListStaffInvites,
+  pgRecordCustomerLogin,
   pgSaveMediaSettings,
   pgUpdateAdmin,
   pgUpdateQueryStatus,
@@ -818,6 +820,50 @@ export async function handleAdminRequest(
         sendJson(res, 200, { ok: true, profile: saved });
         return;
       }
+    }
+
+    if (routePath === '/customer/login-ping' && method === 'POST') {
+      if (!isPostgresConfigured()) {
+        sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+        return;
+      }
+      const token = extractBearerToken(req);
+      const fb = token ? await verifyFirebaseIdToken(token) : null;
+      if (!fb) {
+        sendJson(res, 401, { error: 'Buyer sign-in required.' });
+        return;
+      }
+      const actor = await resolveAuthorizedActor(req);
+      if (actor?.isAdmin || actor?.isPrimaryOwner) {
+        sendJson(res, 200, { ok: true, skipped: true });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const saved = await pgRecordCustomerLogin(
+        fb.uid,
+        fb.email || '',
+        typeof body.fullName === 'string' ? body.fullName : undefined,
+        typeof body.photoUrl === 'string' ? body.photoUrl : undefined
+      );
+      sendJson(res, 200, { ok: true, profile: saved });
+      return;
+    }
+
+    if (routePath === '/customers' && method === 'GET') {
+      if (!isPostgresConfigured()) {
+        sendJson(res, 503, { error: 'PostgreSQL DATABASE_URL is not configured.' });
+        return;
+      }
+      const actor = await resolveAuthorizedActor(req);
+      if (!actor?.isPrimaryOwner) {
+        sendJson(res, 403, {
+          error: 'Customer directory access is strictly restricted to the primary store owner.',
+        });
+        return;
+      }
+      const customers = await pgListAllCustomers();
+      sendJson(res, 200, { customers });
+      return;
     }
 
     if (routePath === '/customer/queries' && method === 'GET') {

@@ -1700,10 +1700,31 @@ export function subscribePrimaryOwnerVehicleViews(
   );
 }
 
+function formatCustomerTimestamp(val: unknown): string | undefined {
+  if (typeof val === 'string' && val.trim()) return val.trim();
+  if (val && typeof val === 'object' && 'toDate' in val) {
+    const fn = (val as { toDate?: () => Date }).toDate;
+    if (typeof fn === 'function') {
+      try {
+        return fn.call(val).toISOString();
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  return undefined;
+}
+
 function docDataToCustomerProfile(
   uid: string,
   data: Record<string, unknown>
 ): CustomerProfile {
+  const rawLoginCount = Number(data.loginCount);
+  const updatedAt = formatCustomerTimestamp(data.updatedAt);
+  const firstLoginAt =
+    formatCustomerTimestamp(data.firstLoginAt) || updatedAt;
+  const lastLoginAt =
+    formatCustomerTimestamp(data.lastLoginAt) || updatedAt;
   return {
     uid,
     email: String(data.email || '').trim().toLowerCase(),
@@ -1721,10 +1742,16 @@ function docDataToCustomerProfile(
     favoriteVehicleIds: Array.isArray(data.favoriteVehicleIds)
       ? data.favoriteVehicleIds.map(String).filter(Boolean).slice(0, 100)
       : [],
-    updatedAt:
-      typeof data.updatedAt === 'string'
-        ? data.updatedAt
-        : undefined,
+    loginCount:
+      Number.isFinite(rawLoginCount) && rawLoginCount >= 1
+        ? Math.floor(rawLoginCount)
+        : 1,
+    ...(firstLoginAt ? { firstLoginAt } : {}),
+    ...(lastLoginAt ? { lastLoginAt } : {}),
+    ...(typeof data.photoUrl === 'string' && data.photoUrl.trim()
+      ? { photoUrl: data.photoUrl.trim().slice(0, 500) }
+      : {}),
+    ...(updatedAt ? { updatedAt } : {}),
   };
 }
 
@@ -1772,6 +1799,14 @@ export async function saveCustomerProfileToFirestore(
     profile.preferredShippingMethod === 'Container (20ft)'
       ? 'Container (20ft)'
       : 'Ro-Ro Vessel';
+  const nowIso = new Date().toISOString();
+  const safeLoginCount =
+    typeof profile.loginCount === 'number' &&
+    Number.isFinite(profile.loginCount) &&
+    profile.loginCount >= 1
+      ? Math.min(1000000, Math.floor(profile.loginCount))
+      : 1;
+  const cleanPhotoUrl = String(profile.photoUrl || '').trim().slice(0, 500);
   try {
     await setDoc(doc(db, 'customers', safeUid), {
       uid: safeUid,
@@ -1787,11 +1822,108 @@ export async function saveCustomerProfileToFirestore(
       favoriteVehicleIds: Array.from(
         new Set((profile.favoriteVehicleIds || []).map(String).filter(Boolean))
       ).slice(0, 100),
+      loginCount: safeLoginCount,
+      firstLoginAt: (profile.firstLoginAt || nowIso).slice(0, 60),
+      lastLoginAt: (profile.lastLoginAt || nowIso).slice(0, 60),
+      ...(cleanPhotoUrl ? { photoUrl: cleanPhotoUrl } : {}),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export async function recordCustomerLoginInFirestore(
+  user: User
+): Promise<void> {
+  if (!user?.uid || isPrimaryOwnerUser(user)) return;
+  const safeUid = sanitizeVehicleId(user.uid);
+  if (!safeUid) return;
+  const ref = doc(db, 'customers', safeUid);
+  const nowIso = new Date().toISOString();
+  try {
+    const snap = await getDoc(ref);
+    const existing = snap.exists()
+      ? docDataToCustomerProfile(safeUid, snap.data() as Record<string, unknown>)
+      : null;
+    const nextLoginCount = Math.min(
+      1000000,
+      (existing?.loginCount && existing.loginCount >= 1
+        ? existing.loginCount
+        : 0) + 1
+    );
+    const existingName = existing?.fullName?.trim() || '';
+    const resolvedName =
+      existingName && existingName !== 'Buyer'
+        ? existingName
+        : (user.displayName || 'Registered Buyer').trim().slice(0, 120);
+    const cleanPhotoUrl = String(user.photoURL || existing?.photoUrl || '')
+      .trim()
+      .slice(0, 500);
+
+    await setDoc(ref, {
+      uid: safeUid,
+      email: (user.email || existing?.email || '')
+        .trim()
+        .toLowerCase()
+        .slice(0, 160),
+      fullName: resolvedName || 'Registered Buyer',
+      companyName: (existing?.companyName || '').trim().slice(0, 160),
+      phoneWhatsApp: (existing?.phoneWhatsApp || '').trim().slice(0, 60),
+      country: (existing?.country || '').trim().slice(0, 80),
+      consigneeAddress: (existing?.consigneeAddress || '').trim().slice(0, 400),
+      preferredPortId: (existing?.preferredPortId || '').trim().slice(0, 80),
+      preferredShippingMethod:
+        existing?.preferredShippingMethod === 'Container (20ft)'
+          ? 'Container (20ft)'
+          : 'Ro-Ro Vessel',
+      preferredCurrency: (existing?.preferredCurrency || 'USD').trim().slice(0, 10),
+      favoriteVehicleIds: existing?.favoriteVehicleIds || [],
+      loginCount: nextLoginCount,
+      firstLoginAt: (existing?.firstLoginAt || nowIso).slice(0, 60),
+      lastLoginAt: nowIso,
+      ...(cleanPhotoUrl ? { photoUrl: cleanPhotoUrl } : {}),
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Gracefully ignore transient offline/permission issues during passive login ping
+  }
+}
+
+export function subscribePrimaryOwnerCustomers(
+  onUpdate: (customers: CustomerProfile[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  if (!isPrimaryOwnerUser(auth.currentUser)) {
+    onUpdate([]);
+    return () => {};
+  }
+
+  return onSnapshot(
+    collection(db, 'customers'),
+    (snap) => {
+      const list = snap.docs
+        .map((docSnap) =>
+          docDataToCustomerProfile(
+            docSnap.id,
+            docSnap.data() as Record<string, unknown>
+          )
+        )
+        .filter(
+          (c) =>
+            c.email.trim().toLowerCase() !== PRIMARY_ADMIN_EMAIL.toLowerCase()
+        )
+        .sort((a, b) => {
+          const tsA = Date.parse(a.lastLoginAt || a.updatedAt || '') || 0;
+          const tsB = Date.parse(b.lastLoginAt || b.updatedAt || '') || 0;
+          return tsB - tsA;
+        });
+      onUpdate(list);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
 }
 
 

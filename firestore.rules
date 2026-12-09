@@ -348,7 +348,8 @@ service cloud.firestore {
         'uid', 'email', 'fullName', 'companyName', 'phoneWhatsApp',
         'country', 'consigneeAddress', 'preferredPortId',
         'preferredShippingMethod', 'preferredCurrency',
-        'favoriteVehicleIds', 'updatedAt'
+        'favoriteVehicleIds', 'loginCount', 'firstLoginAt',
+        'lastLoginAt', 'photoUrl', 'updatedAt'
       ]) &&
       isValidId(customerId) &&
       data.uid == customerId &&
@@ -361,6 +362,10 @@ service cloud.firestore {
       (!('preferredPortId' in data) || (data.preferredPortId is string && data.preferredPortId.size() <= 80)) &&
       (!('preferredShippingMethod' in data) || data.preferredShippingMethod in ['Ro-Ro Vessel', 'Container (20ft)']) &&
       (!('preferredCurrency' in data) || (data.preferredCurrency is string && data.preferredCurrency.size() <= 10)) &&
+      (!('loginCount' in data) || (data.loginCount is number && data.loginCount >= 1 && data.loginCount <= 1000000)) &&
+      (!('firstLoginAt' in data) || (data.firstLoginAt is string && data.firstLoginAt.size() <= 60)) &&
+      (!('lastLoginAt' in data) || (data.lastLoginAt is string && data.lastLoginAt.size() <= 60)) &&
+      (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
       data.favoriteVehicleIds is list &&
       data.favoriteVehicleIds.size() <= 100 &&
       (data.favoriteVehicleIds.size() == 0 || data.favoriteVehicleIds[0] is string) &&
@@ -535,16 +540,16 @@ service cloud.firestore {
       allow delete: if isPrimaryOwner() && isValidId(vehicleId);
     }
 
-    // Buyer Account Profiles & Export Preferences (Owner-only read/write, Admin read/delete)
+    // Buyer Account Profiles & Export Preferences (Owning buyer write/read; Primary Store Owner read/list/delete ONLY — hidden from all other staff)
     match /customers/{customerId} {
-      allow get: if isValidId(customerId) && ((isSignedIn() && request.auth.uid == customerId) || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isValidId(customerId) && ((isSignedIn() && request.auth.uid == customerId) || isPrimaryOwner());
+      allow list: if isPrimaryOwner();
       allow create: if isSignedIn() && isValidId(customerId) && request.auth.uid == customerId &&
         isValidCustomerProfile(incoming(), customerId);
       allow update: if isSignedIn() && isValidId(customerId) && request.auth.uid == customerId &&
         isValidCustomerProfile(incoming(), customerId) &&
         incoming().uid == existing().uid;
-      allow delete: if isValidId(customerId) && ((isSignedIn() && request.auth.uid == customerId) || isAdmin());
+      allow delete: if isValidId(customerId) && ((isSignedIn() && request.auth.uid == customerId) || isPrimaryOwner());
     }
   }
 }

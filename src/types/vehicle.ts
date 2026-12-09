@@ -64,6 +64,10 @@ export interface CustomerProfile {
   preferredShippingMethod: ShippingMethod;
   preferredCurrency: string;
   favoriteVehicleIds: string[];
+  loginCount?: number;
+  firstLoginAt?: string;
+  lastLoginAt?: string;
+  photoUrl?: string;
   updatedAt?: string;
 }
 
@@ -90,6 +94,7 @@ export type PageRoute =
         | 'add-car'
         | 'inventory'
         | 'blog-posts'
+        | 'customers'
         | 'users';
       editVehicleId?: string;
       editBlogPostId?: string;

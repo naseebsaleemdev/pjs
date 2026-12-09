@@ -296,7 +296,7 @@
     },
     "CustomerProfile": {
       "title": "CustomerProfile",
-      "description": "Buyer account preferences, consignee shipping address, and synced favorite vehicles in Customer Portal.",
+      "description": "Buyer account preferences, consignee shipping address, synced favorite vehicles, and login session metrics in Customer Portal.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -310,6 +310,10 @@
         "preferredShippingMethod": { "type": "string", "enum": ["Ro-Ro Vessel", "Container (20ft)"] },
         "preferredCurrency": { "type": "string", "maxLength": 10 },
         "favoriteVehicleIds": { "type": "array" },
+        "loginCount": { "type": "number" },
+        "firstLoginAt": { "type": "string", "maxLength": 60 },
+        "lastLoginAt": { "type": "string", "maxLength": 60 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "fullName", "favoriteVehicleIds", "updatedAt"]
@@ -358,7 +362,7 @@
     },
     "/customers/{customerId}": {
       "schema": { "$ref": "#/entities/CustomerProfile" },
-      "description": "Buyer profile, consignee preferences, and synced favorites owned strictly by request.auth.uid."
+      "description": "Buyer profile, login analytics, consignee preferences, and synced favorites readable/writable by owning customer (request.auth.uid) and strictly readable/deletable only by primary owner (prosigtechnologies@gmail.com)."
     }
   }
 }

@@ -81,6 +81,7 @@ import {
   getAuthorizedAdminProfile,
   getMediaSettingsFromFirestore,
   purgeDuplicateVehiclesFromFirestore,
+  recordCustomerLoginInFirestore,
   saveBlogPostToFirestore,
   saveChassisReportToFirestore,
   saveCustomerProfileToFirestore,
@@ -114,6 +115,7 @@ import {
   pgClientFetchMediaSettings,
   pgClientFetchQueries,
   pgClientFetchStaffProfile,
+  pgClientRecordCustomerLogin,
   pgClientSaveBlog,
   pgClientSaveChassisReport,
   pgClientSaveCustomerProfile,
@@ -242,6 +244,7 @@ function parseLocationRoute(vehicles: Vehicle[]): PageRoute {
     if (editBlogPostId || target.includes('blog-posts')) {
       return { name: 'admin', tab: 'blog-posts', editBlogPostId };
     }
+    if (target.includes('customers')) return { name: 'admin', tab: 'customers' };
     if (target.includes('users')) return { name: 'admin', tab: 'users' };
     return { name: 'admin', tab: 'queries' };
   }
@@ -324,6 +327,7 @@ export default function App() {
   const [isFirebaseAdmin, setIsFirebaseAdmin] = useState<boolean>(false);
   const [isSuperAdmin, setIsSuperAdmin] = useState<boolean>(false);
   const [isPrimaryOwner, setIsPrimaryOwner] = useState<boolean>(false);
+  const [resolvedStaffUid, setResolvedStaffUid] = useState<string | null>(null);
   const isFirebaseAdminRef = useRef<boolean>(false);
 
   const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(null);
@@ -525,6 +529,7 @@ export default function App() {
         setStaffUser(null);
       } finally {
         if (!cancelled) {
+          setResolvedStaffUid(firebaseUser ? firebaseUser.uid : null);
           setFirebaseAuthReady(true);
         }
       }
@@ -535,6 +540,36 @@ export default function App() {
       cancelled = true;
     };
   }, [dbStatusChecked, isPostgresMode, firebaseUser]);
+
+  // Track Customer Portal login sessions for verified non-staff buyers
+  useEffect(() => {
+    if (!dbStatusChecked) return;
+    if (!firebaseUser) {
+      try {
+        sessionStorage.removeItem('pjs_login_pinged_uid');
+      } catch {
+        // Ignore sessionStorage errors
+      }
+      return;
+    }
+    if (resolvedStaffUid !== firebaseUser.uid) return;
+    if (isFirebaseAdmin || isPrimaryOwnerUser(firebaseUser)) return;
+
+    try {
+      if (sessionStorage.getItem('pjs_login_pinged_uid') === firebaseUser.uid) {
+        return;
+      }
+      sessionStorage.setItem('pjs_login_pinged_uid', firebaseUser.uid);
+    } catch {
+      // Proceed even if sessionStorage is restricted
+    }
+
+    if (isPostgresMode) {
+      void pgClientRecordCustomerLogin(firebaseUser).catch(() => {});
+    } else {
+      void recordCustomerLoginInFirestore(firebaseUser).catch(() => {});
+    }
+  }, [dbStatusChecked, isPostgresMode, firebaseUser, resolvedStaffUid, isFirebaseAdmin]);
 
   // Inventory sync: Neon PostgreSQL (when configured) or Firestore real-time fallback
   useEffect(() => {
@@ -1210,11 +1245,18 @@ export default function App() {
   };
 
   const saveCustomerProfileRecord = async (profile: CustomerProfile) => {
-    setCustomerProfile(profile);
+    const merged: CustomerProfile = {
+      ...profile,
+      loginCount: profile.loginCount ?? customerProfile?.loginCount,
+      firstLoginAt: profile.firstLoginAt ?? customerProfile?.firstLoginAt,
+      lastLoginAt: profile.lastLoginAt ?? customerProfile?.lastLoginAt,
+      photoUrl: profile.photoUrl ?? customerProfile?.photoUrl,
+    };
+    setCustomerProfile(merged);
     if (isPostgresModeRef.current) {
-      await pgClientSaveCustomerProfile(profile, firebaseUser);
+      await pgClientSaveCustomerProfile(merged, firebaseUser);
     } else {
-      await saveCustomerProfileToFirestore(profile);
+      await saveCustomerProfileToFirestore(merged);
     }
   };
 
