@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Anchor,
   ArrowRight,
   Calendar,
   Car,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Copy,
   Edit3,
   GitCompareArrows,
   Heart,
   Lock,
+  ShieldCheck,
   Ship,
   X,
 } from 'lucide-react';
@@ -28,6 +32,7 @@ import {
   saveAuctionSheetLanguage,
 } from './AuctionSheetView';
 import { CarOptionDiagram } from './CarOptionDiagram';
+import { evaluateImportEligibility } from '../data/importRegulations';
 import { calculateVehicleCif, DESTINATION_PORTS } from '../data/ports';
 import {
   DestinationPort,
@@ -71,6 +76,7 @@ function CleanVehicleImage({
 interface VehicleSinglePageProps {
   vehicle: Vehicle;
   allVehicles: Vehicle[];
+  recentlyViewedVehicles?: Vehicle[];
   selectedPort: DestinationPort;
   shippingMethod: ShippingMethod;
   includeInsurance: boolean;
@@ -94,6 +100,7 @@ interface VehicleSinglePageProps {
 export function VehicleSinglePage({
   vehicle,
   allVehicles,
+  recentlyViewedVehicles = [],
   selectedPort,
   shippingMethod,
   includeInsurance,
@@ -127,6 +134,7 @@ export function VehicleSinglePage({
   const [isPhotoZoomed, setIsPhotoZoomed] = useState(false);
   const [photoZoomOrigin, setPhotoZoomOrigin] = useState({ x: 50, y: 50 });
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedQuote, setCopiedQuote] = useState(false);
   const [activeOptionInfo, setActiveOptionInfo] = useState<string | null>(null);
   const [isAuctionSheetOpen, setIsAuctionSheetOpen] = useState(false);
   const [auctionSheetLang, setAuctionSheetLang] = useState<AuctionSheetLanguage>(
@@ -247,6 +255,12 @@ export function VehicleSinglePage({
     )
     .slice(0, 4);
 
+  const importReadiness = evaluateImportEligibility(vehicle, selectedPort);
+
+  const otherRecentlyViewed = recentlyViewedVehicles
+    .filter((v) => v.id !== vehicle.id)
+    .slice(0, 4);
+
   const handleCopyUrl = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href);
@@ -254,6 +268,42 @@ export function VehicleSinglePage({
       window.setTimeout(() => setCopiedLink(false), 2000);
     } catch {
       setCopiedLink(false);
+    }
+  };
+
+  const handleCopyQuoteSummary = async () => {
+    const title = `${vehicle.year} ${cleanMake} ${cleanModel}${cleanTrim ? ` ${cleanTrim}` : ''}`;
+    const portLabel = isPortBalance
+      ? `${vehicle.portBalancePort || selectedPort.portName} (Port Balance)`
+      : `${selectedPort.portName}, ${selectedPort.country}`;
+    const quoteLines = isPortBalance
+      ? [
+          `PJS VENTURES — PORT BALANCE QUOTATION`,
+          `Unit: ${title}`,
+          `Stock No.: ${cleanStockNo} | Chassis: ${cleanChassis}`,
+          `Mileage: ${vehicle.mileageKm.toLocaleString()} km | Grade: ${cleanAuctionGrade} (${cleanExteriorGrade}/${cleanInteriorGrade})`,
+          `Dispatched Port: ${portLabel}`,
+          `Remaining Port Balance: ${formatPrice(balanceDueUsd, { showCode: true })}${currency !== 'USD' ? ` (USD $${balanceDueUsd.toLocaleString()})` : ''}`,
+          `Status: ${arrivalInfo.stageLabel}${arrivalInfo.formattedDate ? ` · ETA ${arrivalInfo.formattedDate}` : ''}`,
+          `Link: ${window.location.href}`,
+        ]
+      : [
+          `PJS VENTURES — OFFICIAL CIF QUOTATION`,
+          `Unit: ${title}`,
+          `Stock No.: ${cleanStockNo} | Chassis: ${cleanChassis}`,
+          `Specs: ${vehicle.engineCc.toLocaleString()}cc · ${vehicle.fuel} · ${vehicle.transmission} · ${vehicle.steering} · ${vehicle.mileageKm.toLocaleString()} km`,
+          `Grade: ${cleanAuctionGrade} (Ext ${cleanExteriorGrade} / Int ${cleanInteriorGrade}) | Yard: ${vehicle.yardPort}, Japan`,
+          `Destination: ${portLabel} via ${shippingMethod} (${selectedPort.transitDays})`,
+          `FOB: ${formatPrice(cif.fobUsd)} | Freight: ${formatPrice(cif.freightUsd)} | Inspection: ${formatPrice(cif.inspectionFeeUsd)} | Insurance: ${formatPrice(cif.insuranceUsd)}`,
+          `Total CIF: ${formatPrice(cif.totalCifUsd, { showCode: true })}${currency !== 'USD' ? ` (USD $${cif.totalCifUsd.toLocaleString()})` : ''}`,
+          `Link: ${window.location.href}`,
+        ];
+    try {
+      await navigator.clipboard.writeText(quoteLines.join('\n'));
+      setCopiedQuote(true);
+      window.setTimeout(() => setCopiedQuote(false), 2500);
+    } catch {
+      setCopiedQuote(false);
     }
   };
 
@@ -1055,19 +1105,38 @@ export function VehicleSinglePage({
                     <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => onToggleInquiry(vehicle)}
-                    className={`w-full py-2 px-4 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                      isInInquiry
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
-                    }`}
-                  >
-                    {isInInquiry
-                      ? 'Saved in Multi-Unit Inquiry List'
-                      : '+ Add to Multi-Unit Inquiry List'}
-                  </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onToggleInquiry(vehicle)}
+                      className={`py-2 px-3 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                        isInInquiry
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      {isInInquiry
+                        ? 'Saved in Inquiry List'
+                        : '+ Multi-Unit Inquiry'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyQuoteSummary}
+                      className="inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      {copiedQuote ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                          <span className="text-emerald-700">Quote Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Copy Release Quote</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
             </>
@@ -1170,19 +1239,102 @@ export function VehicleSinglePage({
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onToggleInquiry(vehicle)}
-                  className={`w-full py-2 px-4 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                    isInInquiry
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
+                {/* Destination Import Readiness & Next Vessel Departure */}
+                <div
+                  className={`rounded-xl border p-3.5 space-y-2 text-xs ${
+                    importReadiness.status === 'compliant'
+                      ? 'bg-emerald-50/60 border-emerald-200'
+                      : 'bg-amber-50/70 border-amber-200'
                   }`}
                 >
-                  {isInInquiry
-                    ? 'Saved in Multi-Unit Inquiry List'
-                    : '+ Add to Multi-Unit Inquiry List'}
-                </button>
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1.5 font-semibold ${
+                        importReadiness.status === 'compliant'
+                          ? 'text-emerald-900'
+                          : 'text-amber-900'
+                      }`}
+                    >
+                      {importReadiness.status === 'compliant' ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
+                      )}
+                      <span>{importReadiness.headline}</span>
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] pt-1">
+                    <div className="flex items-center gap-1.5 text-slate-700">
+                      <ShieldCheck className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+                      <span className={importReadiness.steeringOk ? 'font-medium text-slate-800' : 'font-semibold text-amber-900'}>
+                        {importReadiness.steeringLabel}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-slate-700">
+                      <Calendar className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+                      <span className={importReadiness.ageOk ? 'font-medium text-slate-800' : 'font-semibold text-amber-900'}>
+                        {importReadiness.ageLabel}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 text-[11px] text-slate-600">
+                    <span className="inline-flex items-center gap-1">
+                      <Ship className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+                      Next Sailing: <strong className="text-slate-900">{importReadiness.nextVesselDeparture}</strong>
+                    </span>
+                    <span className="font-mono text-slate-700">{selectedPort.transitDays}</span>
+                  </div>
+
+                  <p className="text-[11px] text-slate-600 leading-relaxed">
+                    {importReadiness.ruleNote}
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => (onQuickQuote || onToggleInquiry)(vehicle)}
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg transition-colors cursor-pointer"
+                  >
+                    <span>Request Proforma / Reserve Unit</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onToggleInquiry(vehicle)}
+                      className={`py-2 px-3 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                        isInInquiry
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      {isInInquiry
+                        ? 'Saved in Inquiry List'
+                        : '+ Multi-Unit Inquiry'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyQuoteSummary}
+                      className="inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      {copiedQuote ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                          <span className="text-emerald-700">CIF Quote Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Copy CIF Quote</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           )}
@@ -1231,6 +1383,64 @@ export function VehicleSinglePage({
                       </span>
                       <span className="font-semibold text-[#B91C1C]">
                         CIF {formatPrice(relCif.totalCifUsd)}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Recently Viewed Vehicles */}
+      {otherRecentlyViewed.length > 0 && (
+        <section className="pt-8 border-t border-slate-200">
+          <div className="flex items-center justify-between gap-2 mb-5">
+            <h2 className="inline-flex items-center gap-2 font-display text-xl font-bold text-slate-950">
+              <Clock className="w-5 h-5 text-[#B91C1C]" aria-hidden="true" />
+              <span>Recently Viewed Stock</span>
+            </h2>
+            <span className="text-xs text-slate-500">
+              Quick jump back to cars you inspected
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {otherRecentlyViewed.map((recent) => {
+              const recCif = calculateVehicleCif(
+                recent,
+                selectedPort,
+                shippingMethod,
+                includeInsurance
+              );
+              return (
+                <button
+                  key={recent.id}
+                  type="button"
+                  onClick={() => onSelectVehicle(recent)}
+                  className="text-left bg-white border border-slate-200 rounded-xl overflow-hidden hover:-translate-y-0.5 hover:shadow-md transition-all cursor-pointer"
+                >
+                  <div className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden">
+                    <CleanVehicleImage
+                      src={recent.imageUrl}
+                      alt={`${recent.year} ${recent.make} ${recent.model}`}
+                      className="w-full h-full object-cover object-center"
+                    />
+                    <VehicleWatermark size="sm" />
+                  </div>
+                  <div className="p-4">
+                    <p className="font-mono text-[11px] text-slate-500">
+                      {normalizePlainText(recent.stockNo)} · {recent.yardPort} · {recent.mileageKm.toLocaleString()} km
+                    </p>
+                    <h3 className="mt-1 font-display text-sm font-bold text-slate-950 truncate">
+                      {recent.year} {normalizeMakeName(recent.make)} {normalizePlainText(recent.model)}
+                    </h3>
+                    <div className="mt-2 flex items-baseline justify-between font-mono text-xs tabular-nums">
+                      <span className="font-bold text-slate-950">
+                        FOB {formatPrice(recent.fobUsd)}
+                      </span>
+                      <span className="font-semibold text-[#B91C1C]">
+                        CIF {formatPrice(recCif.totalCifUsd)}
                       </span>
                     </div>
                   </div>

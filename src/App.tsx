@@ -167,6 +167,7 @@ const QUERIES_STORAGE_KEY = 'pjs_venture_queries_v1';
 const CHASSIS_REPORTS_STORAGE_KEY = 'pjs_venture_chassis_reports_v1';
 const BLOG_STORAGE_KEY = 'pjs_venture_blogs_v1';
 const FAVORITES_STORAGE_KEY = 'pjs_venture_favorites_v1';
+const RECENTLY_VIEWED_STORAGE_KEY = 'pjs_recently_viewed_v1';
 
 const FOOTER_PAGE_SLUGS: FooterPageSlug[] = [
   'why-choose-us',
@@ -1199,6 +1200,21 @@ export default function App() {
     return [];
   });
 
+  const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(RECENTLY_VIEWED_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((id): id is string => typeof id === 'string').slice(0, 8);
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return [];
+  });
+
   useEffect(() => {
     try {
       localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(favoriteIds));
@@ -1206,6 +1222,17 @@ export default function App() {
       // Ignore storage errors
     }
   }, [favoriteIds]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        RECENTLY_VIEWED_STORAGE_KEY,
+        JSON.stringify(recentlyViewedIds.slice(0, 8))
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [recentlyViewedIds]);
 
   const compareVehicles = useMemo(
     () =>
@@ -1226,6 +1253,14 @@ export default function App() {
   const activeFavoriteIds = useMemo(
     () => favoriteVehicles.map((v) => v.id),
     [favoriteVehicles]
+  );
+
+  const recentlyViewedVehicles = useMemo(
+    () =>
+      recentlyViewedIds
+        .map((id) => vehicles.find((v) => v.id === id))
+        .filter((v): v is Vehicle => Boolean(v)),
+    [recentlyViewedIds, vehicles]
   );
 
   const isPortBalanceVehicle = (v: Vehicle) =>
@@ -1828,6 +1863,14 @@ export default function App() {
       ? vehicles.find((v) => v.id === route.vehicleId) ?? null
       : null;
 
+  useEffect(() => {
+    if (route.name !== 'car' || !activeSingleVehicle?.id) return;
+    const vid = activeSingleVehicle.id;
+    setRecentlyViewedIds((prev) =>
+      [vid, ...prev.filter((id) => id !== vid)].slice(0, 8)
+    );
+  }, [route.name, activeSingleVehicle?.id]);
+
   const lastTrackedViewRef = useRef<{ id: string; at: number } | null>(null);
   useEffect(() => {
     if (route.name !== 'car' || !dbStatusChecked || !activeSingleVehicle?.id) return;
@@ -2217,6 +2260,49 @@ export default function App() {
                     </section>
                   )}
 
+                  {recentlyViewedVehicles.length > 0 && (
+                    <section className="space-y-4 pt-2">
+                      <div className="bg-white border border-slate-200 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <h2 className="font-display text-lg font-bold text-slate-950">
+                            Recently Viewed Stock
+                          </h2>
+                          <p className="text-xs text-slate-500">
+                            Quickly revisit vehicles you recently inspected with live CIF for {selectedPort.portName}.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setRecentlyViewedIds([])}
+                          className="text-xs font-medium text-slate-500 hover:text-[#B91C1C] cursor-pointer"
+                        >
+                          Clear History
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+                        {recentlyViewedVehicles.slice(0, 3).map((vehicle) => (
+                          <VehicleCard
+                            key={`recent-${vehicle.id}`}
+                            vehicle={vehicle}
+                            selectedPort={selectedPort}
+                            shippingMethod={shippingMethod}
+                            includeInsurance={includeInsurance}
+                            isInInquiry={inquiryList.some((item) => item.id === vehicle.id)}
+                            isInCompare={compareIds.includes(vehicle.id)}
+                            isFavorite={activeFavoriteIds.includes(vehicle.id)}
+                            onInspect={handleOpenVehicleSinglePage}
+                            onToggleInquiry={toggleInquiryVehicle}
+                            onToggleCompare={toggleCompareVehicle}
+                            onToggleFavorite={toggleFavoriteVehicle}
+                            onQuickQuote={handleQuickQuote}
+                            onEdit={handleEditVehiclePost}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
                   <AuctionOrderSection
                     selectedPort={selectedPort}
                     customerEmail={customerProfile?.email || firebaseUser?.email}
@@ -2311,6 +2397,7 @@ export default function App() {
           <VehicleSinglePage
             vehicle={activeSingleVehicle}
             allVehicles={vehicles}
+            recentlyViewedVehicles={recentlyViewedVehicles}
             selectedPort={selectedPort}
             shippingMethod={shippingMethod}
             includeInsurance={includeInsurance}
