@@ -2060,22 +2060,22 @@ export default function App() {
 
                   {/* Stock Results Header & 3-Column Export Grid */}
                   <section id="stock-list" className="space-y-4">
-                    <div className="bg-white border border-slate-200 rounded-xl px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <h2 className="font-display text-lg font-bold text-slate-950">
+                    <div className="bg-white border border-slate-200 rounded-xl px-4 sm:px-5 py-3.5 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <h2 className="font-display text-lg font-bold text-slate-950 leading-tight">
                           Japan Export Stock List
                         </h2>
-                        <p className="text-xs text-slate-500 font-mono tabular-nums">
-                          Showing {filteredVehicles.length} of {japanYardVehicles.length} Japan Yard units · Live CIF calculated for {selectedPort.portName} ({shippingMethod})
+                        <p className="mt-0.5 text-xs text-slate-500 font-mono tabular-nums truncate">
+                          {filteredVehicles.length} of {japanYardVehicles.length} Japan Yard units · Live CIF: {selectedPort.portName} ({shippingMethod})
                         </p>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                         {activeFavoriteIds.length > 0 && (
                           <button
                             type="button"
                             onClick={() => navigate({ name: 'favorites' })}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#B91C1C] bg-red-50 hover:bg-red-100 border border-[#B91C1C]/30 rounded-lg transition-colors whitespace-nowrap cursor-pointer tabular-nums"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-[#B91C1C] bg-red-50 hover:bg-red-100 border border-[#B91C1C]/30 rounded-lg transition-colors whitespace-nowrap cursor-pointer tabular-nums"
                           >
                             <Heart className="w-3.5 h-3.5 fill-[#B91C1C]" aria-hidden="true" />
                             <span>Favorites ({activeFavoriteIds.length})</span>
@@ -2086,19 +2086,19 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => navigate({ name: 'compare' })}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap cursor-pointer tabular-nums"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap cursor-pointer tabular-nums"
                           >
                             <GitCompareArrows className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>Compare ({compareVehicles.length})</span>
                           </button>
                         )}
 
-                        <div className="flex items-center gap-1 p-0.5 bg-slate-100 border border-slate-200 rounded-lg">
+                        <div className="flex items-center gap-1 p-0.5 bg-slate-100 border border-slate-200 rounded-lg shrink-0">
                           <button
                             type="button"
                             onClick={() => setHomeViewMode('list')}
                             aria-label="List view"
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                               homeViewMode === 'list'
                                 ? 'bg-white text-slate-950 shadow-sm'
                                 : 'text-slate-600 hover:text-slate-900'
@@ -2111,7 +2111,7 @@ export default function App() {
                             type="button"
                             onClick={() => setHomeViewMode('grid')}
                             aria-label="Grid view"
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                               homeViewMode === 'grid'
                                 ? 'bg-white text-slate-950 shadow-sm'
                                 : 'text-slate-600 hover:text-slate-900'
@@ -2122,7 +2122,7 @@ export default function App() {
                           </button>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5 shrink-0">
                           <label
                             htmlFor="sort-select"
                             className="text-xs font-medium text-slate-600 whitespace-nowrap"
@@ -2133,7 +2133,7 @@ export default function App() {
                             id="sort-select"
                             value={sortBy}
                             onChange={(e) => setSortBy(e.target.value as SortOption)}
-                            className="px-3 py-1.5 text-xs font-medium bg-[#F8F9FA] border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#B91C1C]"
+                            className="px-2.5 py-1.5 text-xs font-medium bg-[#F8F9FA] border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#B91C1C]"
                           >
                             <option value="fob-asc">FOB Price: Low to High</option>
                             <option value="fob-desc">FOB Price: High to Low</option>
@@ -2145,7 +2145,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => navigate({ name: 'used-cars' })}
-                          className="text-xs font-semibold text-[#B91C1C] hover:underline whitespace-nowrap cursor-pointer"
+                          className="px-3 py-1.5 text-xs font-semibold text-[#B91C1C] bg-red-50/70 hover:bg-red-100 border border-[#B91C1C]/20 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           Full Inventory →
                         </button>
