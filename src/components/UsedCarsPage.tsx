@@ -27,7 +27,7 @@ import {
 import { VehicleCard } from './VehicleCard';
 import { VehicleRowCard } from './VehicleRowCard';
 import { useCurrency } from '../utils/currency';
-import { normalizePlainText } from '../utils/textNormalize';
+import { getMakeComparisonKey, normalizeMakeName } from '../utils/textNormalize';
 
 type SortOption = 'fob-asc' | 'fob-desc' | 'year-desc' | 'mileage-asc';
 
@@ -83,15 +83,14 @@ const BODY_OPTIONS: BodyType[] = [
   'SUV/Crossover',
   'Pickup Truck',
   'Van',
+  'Mini Van',
   'Sedan',
   'Bus',
-  'Mini Van',
-  'Van / Mini Van',
+  'Mini Bus',
   'Hatchback',
   'Coupe',
   'Convertible',
-  'Wagon',
-  'Mini Bus',
+  'Station Wagon',
   'Machinery',
   'Forklift',
   'Tractor',
@@ -150,10 +149,10 @@ export function UsedCarsPage({
 
   const makeMap = new Map<string, string>();
   vehicles.forEach((v) => {
-    const clean = normalizePlainText(v.make);
+    const clean = normalizeMakeName(v.make);
     if (!clean) return;
-    const upper = clean.toUpperCase();
-    if (!makeMap.has(upper)) makeMap.set(upper, clean);
+    const key = getMakeComparisonKey(clean);
+    if (key && !makeMap.has(key)) makeMap.set(key, clean);
   });
   const makes = Array.from(makeMap.values()).sort((a, b) => a.localeCompare(b));
 

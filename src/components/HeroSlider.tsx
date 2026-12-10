@@ -13,7 +13,11 @@ import {
 import { HERO_PORT_IMAGE } from '../data/vehicles';
 import { BodyType, DestinationPort, SteeringSide, Vehicle } from '../types/vehicle';
 import { useCurrency } from '../utils/currency';
-import { normalizeBodyType, normalizePlainText } from '../utils/textNormalize';
+import {
+  getMakeComparisonKey,
+  normalizeBodyType,
+  normalizeMakeName,
+} from '../utils/textNormalize';
 import { matchesBodyTypeFilter, matchesMakeFilter } from './PortalSidebar';
 
 interface HeroSliderProps {
@@ -72,9 +76,10 @@ const BODY_TYPE_OPTIONS: BodyType[] = [
   'SUV/Crossover',
   'Sedan',
   'Hatchback',
+  'Station Wagon',
   'Coupe',
-  'Wagon',
-  'Van / Mini Van',
+  'Van',
+  'Mini Van',
   'Pickup Truck',
   'Bus',
   'Mini Bus',
@@ -261,9 +266,9 @@ export function HeroSlider({
   const makeCounts = useMemo(() => {
     const map = new Map<string, { label: string; count: number }>();
     vehicles.forEach((v) => {
-      const clean = normalizePlainText(v.make);
+      const clean = normalizeMakeName(v.make);
       if (!clean) return;
-      const key = clean.toUpperCase();
+      const key = getMakeComparisonKey(clean);
       const existing = map.get(key);
       if (existing) {
         existing.count += 1;

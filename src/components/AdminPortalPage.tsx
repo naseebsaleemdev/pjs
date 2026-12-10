@@ -129,6 +129,7 @@ import {
   AUCTION_GRADE_OPTIONS,
   CONDITION_SUBGRADE_OPTIONS,
   normalizeBodyType,
+  normalizeMakeName,
   normalizeMultilinePlainText,
   normalizePlainText,
 } from '../utils/textNormalize';
@@ -1873,7 +1874,7 @@ export function AdminPortalPage({
       ...(Object.keys(cleanPanelMarks).length > 0 ? { panelMarks: cleanPanelMarks } : {}),
     };
 
-    const cleanMake = normalizePlainText(make);
+    const cleanMake = normalizeMakeName(make);
     const cleanModel = normalizePlainText(model);
     const cleanTrim = normalizePlainText(trim);
     const cleanStockNo = normalizePlainText(stockNo) || getNextUniqueStockNo(vehicles);
@@ -3023,15 +3024,17 @@ export function AdminPortalPage({
                     <option value="SUV/Crossover">SUV/Crossover</option>
                     <option value="Sedan">Sedan</option>
                     <option value="Hatchback">Hatchback</option>
-                    <option value="Van / Mini Van">Van / Mini Van</option>
+                    <option value="Station Wagon">Station Wagon</option>
                     <option value="Van">Van</option>
                     <option value="Mini Van">Mini Van</option>
+                    {bodyType === 'Van / Mini Van' && (
+                      <option value="Van / Mini Van">Van / Mini Van (Legacy)</option>
+                    )}
                     <option value="Pickup Truck">Pickup Truck</option>
                     <option value="Bus">Bus</option>
                     <option value="Mini Bus">Mini Bus</option>
                     <option value="Coupe">Coupe</option>
                     <option value="Convertible">Convertible</option>
-                    <option value="Wagon">Wagon</option>
                     <option value="Machinery">Machinery</option>
                     <option value="Forklift">Forklift</option>
                     <option value="Tractor">Tractor</option>
@@ -5807,6 +5810,44 @@ export function AdminPortalPage({
               const port = DESTINATION_PORTS.find(
                 (p) => p.id === customer.preferredPortId
               );
+              const inquiryPortText =
+                linkedInquiries.find((i) => i.destinationPort?.trim())
+                  ?.destinationPort?.trim() || '';
+              const matchedPortFromInquiry = !port && inquiryPortText
+                ? DESTINATION_PORTS.find((p) =>
+                    inquiryPortText
+                      .toLowerCase()
+                      .includes(p.portName.toLowerCase())
+                  )
+                : undefined;
+              const resolvedPort = port || matchedPortFromInquiry;
+              const displayPort = resolvedPort
+                ? `${resolvedPort.portName}, ${resolvedPort.country}`
+                : inquiryPortText;
+              const displayCountry =
+                customer.country.trim() ||
+                resolvedPort?.country ||
+                (inquiryPortText.includes(',')
+                  ? inquiryPortText.split(',').pop()?.trim() || ''
+                  : '');
+              const displayWhatsApp =
+                customer.phoneWhatsApp.trim() ||
+                linkedInquiries
+                  .find(
+                    (i) => i.phoneWhatsApp?.trim() && !i.phoneWhatsApp.includes('@')
+                  )
+                  ?.phoneWhatsApp?.trim() ||
+                '';
+              const displayCompany =
+                customer.companyName.trim() ||
+                linkedInquiries.find((i) => i.companyName?.trim())
+                  ?.companyName?.trim() ||
+                '';
+              const displayShippingMethod = customer.preferredPortId
+                ? customer.preferredShippingMethod
+                : linkedInquiries.find((i) => i.shippingMethod)?.shippingMethod ||
+                  customer.preferredShippingMethod;
+
               const loginCount =
                 typeof customer.loginCount === 'number' && customer.loginCount >= 1
                   ? customer.loginCount
@@ -5816,13 +5857,18 @@ export function AdminPortalPage({
               ) || 0;
               const isActiveWeek = lastTs > 0 && nowMs - lastTs <= sevenDaysMs;
               const hasCompleteContact = Boolean(
-                customer.phoneWhatsApp.trim() && customer.country.trim()
+                displayWhatsApp && displayCountry
               );
               return {
                 customer,
                 linkedInquiries,
                 linkedFavorites,
-                port,
+                resolvedPort,
+                displayPort,
+                displayCountry,
+                displayWhatsApp,
+                displayCompany,
+                displayShippingMethod,
                 loginCount,
                 lastTs,
                 isActiveWeek,
@@ -5848,7 +5894,7 @@ export function AdminPortalPage({
 
             const countryCounts = new Map<string, number>();
             for (const item of enrichedCustomers) {
-              const cName = item.customer.country.trim();
+              const cName = item.displayCountry.trim();
               if (cName) {
                 countryCounts.set(cName, (countryCounts.get(cName) || 0) + 1);
               }
@@ -5863,7 +5909,7 @@ export function AdminPortalPage({
             });
 
             const filteredCustomers = enrichedCustomers
-              .filter(({ customer, linkedInquiries, linkedFavorites, loginCount, hasCompleteContact }) => {
+              .filter(({ customer, linkedInquiries, linkedFavorites, displayPort, displayCountry, displayWhatsApp, displayCompany, loginCount, hasCompleteContact }) => {
                 if (customerSegment === 'with-inquiries' && linkedInquiries.length === 0) {
                   return false;
                 }
@@ -5881,10 +5927,11 @@ export function AdminPortalPage({
                 const hay = [
                   customer.fullName,
                   customer.email,
-                  customer.companyName,
-                  customer.phoneWhatsApp,
-                  customer.country,
+                  displayCompany,
+                  displayWhatsApp,
+                  displayCountry,
                   customer.consigneeAddress,
+                  displayPort,
                   customer.preferredPortId,
                   customer.uid,
                 ]
@@ -5948,13 +5995,11 @@ export function AdminPortalPage({
               const rows = filteredCustomers.map((item) => [
                 item.customer.fullName,
                 item.customer.email,
-                item.customer.companyName,
-                item.customer.phoneWhatsApp,
-                item.customer.country,
-                item.port
-                  ? `${item.port.portName}, ${item.port.country}`
-                  : item.customer.preferredPortId,
-                item.customer.preferredShippingMethod,
+                item.displayCompany,
+                item.displayWhatsApp,
+                item.displayCountry,
+                item.displayPort || item.customer.preferredPortId,
+                item.displayShippingMethod,
                 item.customer.preferredCurrency,
                 item.customer.consigneeAddress,
                 item.loginCount,
@@ -6211,12 +6256,16 @@ export function AdminPortalPage({
                               customer,
                               linkedInquiries,
                               linkedFavorites,
-                              port,
+                              displayPort,
+                              displayCountry,
+                              displayWhatsApp,
+                              displayCompany,
+                              displayShippingMethod,
                               loginCount,
                               isActiveWeek,
                             }) => {
                               const isExpanded = expandedCustomerUid === customer.uid;
-                              const waDigits = customer.phoneWhatsApp.replace(/[^0-9]/g, '');
+                              const waDigits = displayWhatsApp.replace(/[^0-9]/g, '');
                               const initials = (customer.fullName || customer.email || 'B')
                                 .trim()
                                 .slice(0, 2)
@@ -6256,9 +6305,9 @@ export function AdminPortalPage({
                                           <p className="font-mono text-[11px] text-slate-600 break-all">
                                             {customer.email || 'No email'}
                                           </p>
-                                          {customer.companyName && (
+                                          {displayCompany && (
                                             <p className="text-[11px] text-slate-500 mt-0.5">
-                                              {customer.companyName}
+                                              {displayCompany}
                                             </p>
                                           )}
                                         </div>
@@ -6268,18 +6317,18 @@ export function AdminPortalPage({
                                     <td className="py-3.5 px-4 align-top">
                                       <div className="space-y-0.5">
                                         <p className="font-mono font-semibold text-slate-900">
-                                          {customer.phoneWhatsApp || '—'}
+                                          {displayWhatsApp || '—'}
                                         </p>
                                         <p className="text-slate-600 flex items-center gap-1">
                                           <Globe className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
-                                          <span>{customer.country || 'Country not set'}</span>
+                                          <span>{displayCountry || 'Country not set'}</span>
                                         </p>
                                         <p className="text-[11px] text-slate-500 flex items-center gap-1">
                                           <Ship className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
                                           <span>
-                                            {port
-                                              ? `${port.portName} · ${customer.preferredShippingMethod}`
-                                              : customer.preferredShippingMethod}
+                                            {displayPort
+                                              ? `${displayPort} · ${displayShippingMethod}`
+                                              : displayShippingMethod}
                                           </span>
                                         </p>
                                       </div>
@@ -6376,27 +6425,25 @@ export function AdminPortalPage({
                                               <div className="flex justify-between gap-2">
                                                 <dt className="text-slate-500">Company:</dt>
                                                 <dd className="font-semibold text-slate-900 text-right">
-                                                  {customer.companyName || 'Not provided'}
+                                                  {displayCompany || 'Not provided'}
                                                 </dd>
                                               </div>
                                               <div className="flex justify-between gap-2">
                                                 <dt className="text-slate-500">WhatsApp:</dt>
                                                 <dd className="font-mono font-semibold text-slate-900 text-right">
-                                                  {customer.phoneWhatsApp || 'Not provided'}
+                                                  {displayWhatsApp || 'Not provided'}
                                                 </dd>
                                               </div>
                                               <div className="flex justify-between gap-2">
                                                 <dt className="text-slate-500">Destination Port:</dt>
                                                 <dd className="font-semibold text-slate-900 text-right">
-                                                  {port
-                                                    ? `${port.portName}, ${port.country}`
-                                                    : customer.preferredPortId || 'Not selected'}
+                                                  {displayPort || 'Not selected'}
                                                 </dd>
                                               </div>
                                               <div className="flex justify-between gap-2">
                                                 <dt className="text-slate-500">Freight &amp; Currency:</dt>
                                                 <dd className="font-mono text-slate-900 text-right">
-                                                  {customer.preferredShippingMethod} · {customer.preferredCurrency || 'USD'}
+                                                  {displayShippingMethod} · {customer.preferredCurrency || 'USD'}
                                                 </dd>
                                               </div>
                                               <div className="pt-1 border-t border-slate-100">

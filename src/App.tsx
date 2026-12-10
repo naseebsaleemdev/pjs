@@ -541,36 +541,6 @@ export default function App() {
     };
   }, [dbStatusChecked, isPostgresMode, firebaseUser]);
 
-  // Track Customer Portal login sessions for verified non-staff buyers
-  useEffect(() => {
-    if (!dbStatusChecked) return;
-    if (!firebaseUser) {
-      try {
-        sessionStorage.removeItem('pjs_login_pinged_uid');
-      } catch {
-        // Ignore sessionStorage errors
-      }
-      return;
-    }
-    if (resolvedStaffUid !== firebaseUser.uid) return;
-    if (isFirebaseAdmin || isPrimaryOwnerUser(firebaseUser)) return;
-
-    try {
-      if (sessionStorage.getItem('pjs_login_pinged_uid') === firebaseUser.uid) {
-        return;
-      }
-      sessionStorage.setItem('pjs_login_pinged_uid', firebaseUser.uid);
-    } catch {
-      // Proceed even if sessionStorage is restricted
-    }
-
-    if (isPostgresMode) {
-      void pgClientRecordCustomerLogin(firebaseUser).catch(() => {});
-    } else {
-      void recordCustomerLoginInFirestore(firebaseUser).catch(() => {});
-    }
-  }, [dbStatusChecked, isPostgresMode, firebaseUser, resolvedStaffUid, isFirebaseAdmin]);
-
   // Inventory sync: Neon PostgreSQL (when configured) or Firestore real-time fallback
   useEffect(() => {
     if (!dbStatusChecked) return;
@@ -877,6 +847,21 @@ export default function App() {
           if (foundPort) {
             setSelectedPort(foundPort);
           }
+        } else if (
+          !isFirebaseAdminRef.current &&
+          !isPrimaryOwnerUser(firebaseUser)
+        ) {
+          const backfilled: CustomerProfile = {
+            ...profile,
+            preferredPortId: selectedPort.id,
+            country: profile.country || selectedPort.country,
+          };
+          setCustomerProfile(backfilled);
+          if (isPostgresModeRef.current) {
+            void pgClientSaveCustomerProfile(backfilled, firebaseUser).catch(() => {});
+          } else {
+            void saveCustomerProfileToFirestore(backfilled).catch(() => {});
+          }
         }
         if (
           profile.preferredShippingMethod === 'Container (20ft)' ||
@@ -1046,6 +1031,53 @@ export default function App() {
   const [shippingMethod, setShippingMethod] = useState<ShippingMethod>('Ro-Ro Vessel');
   const [includeInsurance, setIncludeInsurance] = useState<boolean>(true);
 
+  // Track Customer Portal login sessions for verified non-staff buyers
+  useEffect(() => {
+    if (!dbStatusChecked) return;
+    if (!firebaseUser) {
+      try {
+        sessionStorage.removeItem('pjs_login_pinged_uid');
+      } catch {
+        // Ignore sessionStorage errors
+      }
+      return;
+    }
+    if (resolvedStaffUid !== firebaseUser.uid) return;
+    if (isFirebaseAdmin || isPrimaryOwnerUser(firebaseUser)) return;
+
+    try {
+      if (sessionStorage.getItem('pjs_login_pinged_uid') === firebaseUser.uid) {
+        return;
+      }
+      sessionStorage.setItem('pjs_login_pinged_uid', firebaseUser.uid);
+    } catch {
+      // Proceed even if sessionStorage is restricted
+    }
+
+    const loginDefaults = {
+      preferredPortId: selectedPort.id,
+      country: selectedPort.country,
+      preferredShippingMethod: shippingMethod,
+      preferredCurrency: currency,
+    };
+
+    if (isPostgresMode) {
+      void pgClientRecordCustomerLogin(firebaseUser, loginDefaults).catch(() => {});
+    } else {
+      void recordCustomerLoginInFirestore(firebaseUser, loginDefaults).catch(() => {});
+    }
+  }, [
+    dbStatusChecked,
+    isPostgresMode,
+    firebaseUser,
+    resolvedStaffUid,
+    isFirebaseAdmin,
+    selectedPort.id,
+    selectedPort.country,
+    shippingMethod,
+    currency,
+  ]);
+
   useEffect(() => {
     let manual = false;
     try {
@@ -1076,6 +1108,38 @@ export default function App() {
     };
   }, []);
 
+  const syncCustomerPreferencesPatch = (patch: Partial<CustomerProfile>) => {
+    if (!firebaseUser || isFirebaseAdminRef.current || isPrimaryOwnerUser(firebaseUser)) {
+      return;
+    }
+    const baseProfile: CustomerProfile = customerProfile
+      ? {
+          ...customerProfile,
+          ...patch,
+        }
+      : {
+          uid: firebaseUser.uid,
+          email: (firebaseUser.email || '').trim().toLowerCase(),
+          fullName: firebaseUser.displayName || 'Registered Buyer',
+          companyName: '',
+          phoneWhatsApp: '',
+          country: selectedPort.country,
+          consigneeAddress: '',
+          preferredPortId: selectedPort.id,
+          preferredShippingMethod: shippingMethod,
+          preferredCurrency: currency,
+          favoriteVehicleIds: activeFavoriteIds,
+          photoUrl: firebaseUser.photoURL || undefined,
+          ...patch,
+        };
+    setCustomerProfile(baseProfile);
+    if (isPostgresModeRef.current) {
+      void pgClientSaveCustomerProfile(baseProfile, firebaseUser).catch(() => {});
+    } else {
+      void saveCustomerProfileToFirestore(baseProfile).catch(() => {});
+    }
+  };
+
   const handleSelectPortManual = (port: DestinationPort) => {
     setSelectedPort(port);
     setDetectedLocationLabel(null);
@@ -1085,6 +1149,17 @@ export default function App() {
     } catch {
       // Ignore storage errors
     }
+    syncCustomerPreferencesPatch({
+      preferredPortId: port.id,
+      country: port.country,
+    });
+  };
+
+  const handleChangeShippingMethodManual = (method: ShippingMethod) => {
+    setShippingMethod(method);
+    syncCustomerPreferencesPatch({
+      preferredShippingMethod: method,
+    });
   };
 
   const handleRedetectPort = async (): Promise<DestinationPort> => {
@@ -1365,6 +1440,37 @@ export default function App() {
         // Fallback kept locally if offline
       });
     }
+
+    if (firebaseUser && !isFirebaseAdminRef.current && !isPrimaryOwnerUser(firebaseUser)) {
+      const matchedPort = DESTINATION_PORTS.find((p) =>
+        newQuery.destinationPort
+          .toLowerCase()
+          .includes(p.portName.toLowerCase())
+      );
+      const inquiryCountry =
+        matchedPort?.country ||
+        (newQuery.destinationPort.includes(',')
+          ? newQuery.destinationPort.split(',').pop()?.trim()
+          : undefined);
+      syncCustomerPreferencesPatch({
+        preferredPortId:
+          matchedPort?.id || customerProfile?.preferredPortId || selectedPort.id,
+        country:
+          customerProfile?.country || inquiryCountry || selectedPort.country,
+        ...(newQuery.phoneWhatsApp &&
+        !newQuery.phoneWhatsApp.includes('@') &&
+        !customerProfile?.phoneWhatsApp
+          ? { phoneWhatsApp: newQuery.phoneWhatsApp }
+          : {}),
+        ...(newQuery.companyName && !customerProfile?.companyName
+          ? { companyName: newQuery.companyName }
+          : {}),
+        ...(newQuery.shippingMethod
+          ? { preferredShippingMethod: newQuery.shippingMethod }
+          : {}),
+      });
+    }
+
     return newQuery;
   };
 
@@ -1760,7 +1866,7 @@ export default function App() {
         onOpenInquiry={() => setIsInquiryOpen(true)}
         onSelectPort={handleSelectPortManual}
         onRedetectPort={handleRedetectPort}
-        onChangeShippingMethod={setShippingMethod}
+        onChangeShippingMethod={handleChangeShippingMethodManual}
       />
 
       {/* Active Route View */}
@@ -2325,7 +2431,7 @@ export default function App() {
             onAddAllToInquiry={handleAddAllToInquiry}
             onSaveProfile={saveCustomerProfileRecord}
             onSelectPort={handleSelectPortManual}
-            onChangeShippingMethod={setShippingMethod}
+            onChangeShippingMethod={handleChangeShippingMethodManual}
           />
         )}
 

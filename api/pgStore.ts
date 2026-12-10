@@ -1045,7 +1045,13 @@ export async function pgRecordCustomerLogin(
   uid: string,
   email: string,
   displayName?: string,
-  photoUrl?: string
+  photoUrl?: string,
+  defaults?: {
+    preferredPortId?: string;
+    country?: string;
+    preferredShippingMethod?: string;
+    preferredCurrency?: string;
+  }
 ): Promise<Record<string, unknown>> {
   await ensurePgSchema();
   const pool = getPgPool();
@@ -1069,6 +1075,29 @@ export async function pgRecordCustomerLogin(
     existingName && existingName !== 'Buyer'
       ? existingName
       : String(displayName || 'Registered Buyer').trim().slice(0, 120);
+  const resolvedCountry = String(
+    existing?.country || defaults?.country || ''
+  )
+    .trim()
+    .slice(0, 80);
+  const resolvedPortId = String(
+    existing?.preferredPortId || defaults?.preferredPortId || ''
+  )
+    .trim()
+    .slice(0, 80);
+  const resolvedMethod =
+    existing?.preferredPortId
+      ? existing.preferredShippingMethod === 'Container (20ft)'
+        ? 'Container (20ft)'
+        : 'Ro-Ro Vessel'
+      : defaults?.preferredShippingMethod === 'Container (20ft)'
+        ? 'Container (20ft)'
+        : 'Ro-Ro Vessel';
+  const resolvedCurrency = String(
+    existing?.preferredCurrency || defaults?.preferredCurrency || 'USD'
+  )
+    .trim()
+    .slice(0, 10);
 
   const payload: Record<string, unknown> = {
     uid: safeUid,
@@ -1076,14 +1105,11 @@ export async function pgRecordCustomerLogin(
     fullName: resolvedName || 'Registered Buyer',
     companyName: String(existing?.companyName || '').trim().slice(0, 160),
     phoneWhatsApp: String(existing?.phoneWhatsApp || '').trim().slice(0, 60),
-    country: String(existing?.country || '').trim().slice(0, 80),
+    country: resolvedCountry,
     consigneeAddress: String(existing?.consigneeAddress || '').trim().slice(0, 400),
-    preferredPortId: String(existing?.preferredPortId || '').trim().slice(0, 80),
-    preferredShippingMethod:
-      existing?.preferredShippingMethod === 'Container (20ft)'
-        ? 'Container (20ft)'
-        : 'Ro-Ro Vessel',
-    preferredCurrency: String(existing?.preferredCurrency || 'USD').trim().slice(0, 10),
+    preferredPortId: resolvedPortId,
+    preferredShippingMethod: resolvedMethod,
+    preferredCurrency: resolvedCurrency,
     favoriteVehicleIds: Array.isArray(existing?.favoriteVehicleIds)
       ? Array.from(
           new Set(existing.favoriteVehicleIds.map(String).filter(Boolean))

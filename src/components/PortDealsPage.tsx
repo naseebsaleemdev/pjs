@@ -44,7 +44,7 @@ import {
 import { VehicleCard } from './VehicleCard';
 import { VehicleRowCard } from './VehicleRowCard';
 import { useCurrency } from '../utils/currency';
-import { normalizePlainText } from '../utils/textNormalize';
+import { getMakeComparisonKey, normalizeMakeName } from '../utils/textNormalize';
 
 const PORT_DEALS_FIXED_PORT_KEY = 'pjs_port_deals_fixed_port_v1';
 
@@ -77,15 +77,14 @@ const BODY_OPTIONS: BodyType[] = [
   'SUV/Crossover',
   'Pickup Truck',
   'Van',
+  'Mini Van',
   'Sedan',
   'Bus',
-  'Mini Van',
-  'Van / Mini Van',
+  'Mini Bus',
   'Hatchback',
   'Coupe',
   'Convertible',
-  'Wagon',
-  'Mini Bus',
+  'Station Wagon',
   'Machinery',
   'Forklift',
   'Tractor',
@@ -204,10 +203,10 @@ export function PortDealsPage({
   const makes = useMemo(() => {
     const map = new Map<string, string>();
     portBalanceVehicles.forEach((v) => {
-      const clean = normalizePlainText(v.make);
+      const clean = normalizeMakeName(v.make);
       if (!clean) return;
-      const upper = clean.toUpperCase();
-      if (!map.has(upper)) map.set(upper, clean);
+      const key = getMakeComparisonKey(clean);
+      if (key && !map.has(key)) map.set(key, clean);
     });
     return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
   }, [portBalanceVehicles]);

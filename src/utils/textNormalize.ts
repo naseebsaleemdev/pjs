@@ -104,7 +104,7 @@ const VALID_BODY_TYPES: Exclude<BodyType, 'All'>[] = [
   'Hatchback',
   'Coupe',
   'Convertible',
-  'Wagon',
+  'Station Wagon',
   'Mini Bus',
   'Machinery',
   'Forklift',
@@ -114,7 +114,7 @@ const VALID_BODY_TYPES: Exclude<BodyType, 'All'>[] = [
 ];
 
 /**
- * Canonicalizes legacy or stylized body types (Pickup / Pick up / Truck / Pickup Truck -> Pickup Truck).
+ * Canonicalizes legacy or stylized body types (Pickup / Truck -> Pickup Truck, Wagon -> Station Wagon).
  */
 export function normalizeBodyType(raw: unknown): Exclude<BodyType, 'All'> {
   const clean = normalizePlainText(raw);
@@ -130,6 +130,66 @@ export function normalizeBodyType(raw: unknown): Exclude<BodyType, 'All'> {
   ) {
     return 'Pickup Truck';
   }
+  if (
+    key === 'wagon' ||
+    key === 'station wagon' ||
+    key === 'stationwagon' ||
+    key === 'station-wagon' ||
+    key === 'estate'
+  ) {
+    return 'Station Wagon';
+  }
   const exact = VALID_BODY_TYPES.find((bt) => bt.toLowerCase() === key);
   return exact || 'SUV';
+}
+
+const MAKE_KEY_ALIASES: Record<string, string> = {
+  MERCEDES: 'MERCEDESBENZ',
+  MB: 'MERCEDESBENZ',
+  MERCEDESBENZ: 'MERCEDESBENZ',
+  VW: 'VOLKSWAGEN',
+  VOLKSWAGEN: 'VOLKSWAGEN',
+  LANDROVER: 'LANDROVER',
+  RENAULTSAMSUNG: 'RENAULTSAMSUNG',
+  MINICOOPER: 'MINI',
+  MINI: 'MINI',
+  ROLLSROYCE: 'ROLLSROYCE',
+  ALFAROMEO: 'ALFAROMEO',
+  ASTONMARTIN: 'ASTONMARTIN',
+};
+
+const CANONICAL_MAKE_LABELS: Record<string, string> = {
+  MERCEDESBENZ: 'Mercedes-Benz',
+  LANDROVER: 'Land Rover',
+  RENAULTSAMSUNG: 'Renault Samsung',
+  ROLLSROYCE: 'Rolls-Royce',
+  ALFAROMEO: 'Alfa Romeo',
+  ASTONMARTIN: 'Aston Martin',
+  VOLKSWAGEN: 'Volkswagen',
+};
+
+/**
+ * Returns an alphanumeric comparison key for vehicle makes so punctuation/spacing/alias
+ * variants like "MERCEDES-BENZ", "MERCEDES BENZ", and "Mercedes" collapse to one entry.
+ */
+export function getMakeComparisonKey(raw: unknown): string {
+  const clean = normalizePlainText(raw).toUpperCase();
+  if (!clean) return '';
+  const collapsed = clean.replace(/[^A-Z0-9]/g, '');
+  if (!collapsed) return clean;
+  return MAKE_KEY_ALIASES[collapsed] || collapsed;
+}
+
+/**
+ * Normalizes known hyphenated or abbreviated make names (e.g. "MERCEDES BENZ" -> "Mercedes-Benz")
+ * while keeping clean plain spacing for all other makes.
+ */
+export function normalizeMakeName(raw: unknown): string {
+  const clean = normalizePlainText(raw);
+  if (!clean) return '';
+  const key = getMakeComparisonKey(clean);
+  if (CANONICAL_MAKE_LABELS[key]) {
+    return CANONICAL_MAKE_LABELS[key];
+  }
+  return clean;
 }

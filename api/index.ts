@@ -843,7 +843,23 @@ export async function handleAdminRequest(
         fb.uid,
         fb.email || '',
         typeof body.fullName === 'string' ? body.fullName : undefined,
-        typeof body.photoUrl === 'string' ? body.photoUrl : undefined
+        typeof body.photoUrl === 'string' ? body.photoUrl : undefined,
+        {
+          preferredPortId:
+            typeof body.preferredPortId === 'string'
+              ? body.preferredPortId
+              : undefined,
+          country:
+            typeof body.country === 'string' ? body.country : undefined,
+          preferredShippingMethod:
+            typeof body.preferredShippingMethod === 'string'
+              ? body.preferredShippingMethod
+              : undefined,
+          preferredCurrency:
+            typeof body.preferredCurrency === 'string'
+              ? body.preferredCurrency
+              : undefined,
+        }
       );
       sendJson(res, 200, { ok: true, profile: saved });
       return;

@@ -37,7 +37,9 @@ import {
 import { useCurrency } from '../utils/currency';
 import { getPortArrivalSummary } from '../utils/portSchedule';
 import {
+  getMakeComparisonKey,
   normalizeBodyType,
+  normalizeMakeName,
   normalizeMultilinePlainText,
   normalizePlainText,
 } from '../utils/textNormalize';
@@ -122,6 +124,8 @@ export function VehicleSinglePage({
 
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [imgError, setImgError] = useState(false);
+  const [isPhotoZoomed, setIsPhotoZoomed] = useState(false);
+  const [photoZoomOrigin, setPhotoZoomOrigin] = useState({ x: 50, y: 50 });
   const [copiedLink, setCopiedLink] = useState(false);
   const [activeOptionInfo, setActiveOptionInfo] = useState<string | null>(null);
   const [isAuctionSheetOpen, setIsAuctionSheetOpen] = useState(false);
@@ -134,6 +138,8 @@ export function VehicleSinglePage({
   useEffect(() => {
     setActivePhotoIndex(0);
     setImgError(false);
+    setIsPhotoZoomed(false);
+    setPhotoZoomOrigin({ x: 50, y: 50 });
     setCloudGallery(null);
     setActiveOptionInfo(null);
     setIsAuctionSheetOpen(false);
@@ -216,7 +222,7 @@ export function VehicleSinglePage({
     ? vehicle.portBalanceUsd || 0
     : cif.totalCifUsd;
 
-  const cleanMake = normalizePlainText(vehicle.make);
+  const cleanMake = normalizeMakeName(vehicle.make);
   const cleanModel = normalizePlainText(vehicle.model);
   const cleanTrim = normalizePlainText(vehicle.trim);
   const cleanStockNo = normalizePlainText(vehicle.stockNo);
@@ -236,7 +242,7 @@ export function VehicleSinglePage({
     .filter(
       (v) =>
         v.id !== vehicle.id &&
-        (normalizePlainText(v.make).toUpperCase() === cleanMake.toUpperCase() ||
+        (getMakeComparisonKey(v.make) === getMakeComparisonKey(cleanMake) ||
           normalizeBodyType(v.bodyType) === cleanBodyType)
     )
     .slice(0, 4);
@@ -489,15 +495,45 @@ export function VehicleSinglePage({
         <div className="lg:col-span-7 space-y-6">
           {/* A. Multi-Photo Viewer + Thumbnail Strip */}
           <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden">
+            <div
+              onMouseEnter={(e) => {
+                if (imgError || (e.target as HTMLElement).closest('button')) return;
+                setIsPhotoZoomed(true);
+              }}
+              onMouseMove={(e) => {
+                if (imgError) return;
+                if ((e.target as HTMLElement).closest('button')) {
+                  if (isPhotoZoomed) setIsPhotoZoomed(false);
+                  return;
+                }
+                const rect = e.currentTarget.getBoundingClientRect();
+                if (rect.width <= 0 || rect.height <= 0) return;
+                const x = Math.min(100, Math.max(0, ((e.clientX - rect.left) / rect.width) * 100));
+                const y = Math.min(100, Math.max(0, ((e.clientY - rect.top) / rect.height) * 100));
+                setPhotoZoomOrigin({ x, y });
+                if (!isPhotoZoomed) setIsPhotoZoomed(true);
+              }}
+              onMouseLeave={() => setIsPhotoZoomed(false)}
+              className={`relative aspect-[4/3] w-full bg-slate-100 overflow-hidden ${
+                !imgError ? 'cursor-zoom-in' : ''
+              }`}
+            >
               {!imgError ? (
                 <>
                   <img
                     src={activePhotoUrl}
                     alt={`${vehicle.year} ${vehicle.make} ${vehicle.model} photo ${activePhotoIndex + 1}`}
                     referrerPolicy="no-referrer"
-                    onError={() => setImgError(true)}
-                    className="w-full h-full object-cover object-center select-none"
+                    draggable={false}
+                    onError={() => {
+                      setImgError(true);
+                      setIsPhotoZoomed(false);
+                    }}
+                    style={{
+                      transformOrigin: `${photoZoomOrigin.x}% ${photoZoomOrigin.y}%`,
+                      transform: isPhotoZoomed ? 'scale(2.15)' : 'scale(1)',
+                    }}
+                    className="w-full h-full object-cover object-center select-none transition-transform duration-150 ease-out will-change-transform"
                   />
                   <VehicleWatermark size="lg" />
                 </>
@@ -515,31 +551,35 @@ export function VehicleSinglePage({
                   <button
                     type="button"
                     aria-label="Previous vehicle photo"
+                    onMouseEnter={() => setIsPhotoZoomed(false)}
                     onClick={() => {
                       setImgError(false);
+                      setIsPhotoZoomed(false);
                       setActivePhotoIndex(
                         (prev) => (prev - 1 + gallery.length) % gallery.length
                       );
                     }}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 p-2.5 rounded-lg bg-slate-950/70 hover:bg-slate-950 text-white cursor-pointer"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 p-2.5 rounded-lg bg-slate-950/70 hover:bg-slate-950 text-white cursor-pointer z-10"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
                     aria-label="Next vehicle photo"
+                    onMouseEnter={() => setIsPhotoZoomed(false)}
                     onClick={() => {
                       setImgError(false);
+                      setIsPhotoZoomed(false);
                       setActivePhotoIndex((prev) => (prev + 1) % gallery.length);
                     }}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 p-2.5 rounded-lg bg-slate-950/70 hover:bg-slate-950 text-white cursor-pointer"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-2.5 rounded-lg bg-slate-950/70 hover:bg-slate-950 text-white cursor-pointer z-10"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 </>
               )}
 
-              <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded bg-slate-950/75 text-white font-mono text-[11px] tabular-nums">
+              <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded bg-slate-950/75 text-white font-mono text-[11px] tabular-nums pointer-events-none">
                 Photo {activePhotoIndex + 1} / {gallery.length}
               </span>
             </div>
@@ -552,6 +592,7 @@ export function VehicleSinglePage({
                     type="button"
                     onClick={() => {
                       setImgError(false);
+                      setIsPhotoZoomed(false);
                       setActivePhotoIndex(idx);
                     }}
                     className={`relative aspect-[4/3] rounded-md overflow-hidden border-2 cursor-pointer ${

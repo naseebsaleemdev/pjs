@@ -27,6 +27,7 @@ import type {
 } from './firebaseStore';
 import {
   normalizeBodyType,
+  normalizeMakeName,
   normalizeMultilinePlainText,
   normalizePlainText,
 } from '../utils/textNormalize';
@@ -35,7 +36,7 @@ function normalizeVehicleRecord(v: Vehicle): Vehicle {
   return {
     ...v,
     stockNo: normalizePlainText(v.stockNo),
-    make: normalizePlainText(v.make),
+    make: normalizeMakeName(v.make),
     model: normalizePlainText(v.model),
     trim: normalizePlainText(v.trim),
     bodyType: normalizeBodyType(v.bodyType),
@@ -772,7 +773,15 @@ export async function pgClientFetchVehicleViews(): Promise<
   return data.views && typeof data.views === 'object' ? data.views : {};
 }
 
-export async function pgClientRecordCustomerLogin(user: User): Promise<void> {
+export async function pgClientRecordCustomerLogin(
+  user: User,
+  defaults?: {
+    preferredPortId?: string;
+    country?: string;
+    preferredShippingMethod?: string;
+    preferredCurrency?: string;
+  }
+): Promise<void> {
   const headers = await getBearerHeaders(user);
   if (!headers.Authorization) return;
   await fetch('/api/customer/login-ping', {
@@ -784,6 +793,16 @@ export async function pgClientRecordCustomerLogin(user: User): Promise<void> {
     body: JSON.stringify({
       fullName: user.displayName || '',
       photoUrl: user.photoURL || '',
+      ...(defaults?.preferredPortId
+        ? { preferredPortId: defaults.preferredPortId }
+        : {}),
+      ...(defaults?.country ? { country: defaults.country } : {}),
+      ...(defaults?.preferredShippingMethod
+        ? { preferredShippingMethod: defaults.preferredShippingMethod }
+        : {}),
+      ...(defaults?.preferredCurrency
+        ? { preferredCurrency: defaults.preferredCurrency }
+        : {}),
     }),
   });
 }

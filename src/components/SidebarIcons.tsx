@@ -1,10 +1,12 @@
+import { getMakeComparisonKey } from '../utils/textNormalize';
+
 interface BrandLogoProps {
   make: string;
   active?: boolean;
 }
 
 export function BrandLogo({ make, active = false }: BrandLogoProps) {
-  const key = make.trim().toUpperCase();
+  const key = getMakeComparisonKey(make);
   const boxClass = `w-6 h-5 rounded border flex items-center justify-center shrink-0 overflow-hidden transition-colors ${
     active
       ? 'bg-white border-[#B91C1C]/40'
@@ -172,7 +174,7 @@ export function BrandLogo({ make, active = false }: BrandLogoProps) {
         </span>
       );
 
-    case 'MERCEDES-BENZ':
+    case 'MERCEDESBENZ':
       return (
         <span className={boxClass} aria-hidden="true">
           <svg viewBox="0 0 28 20" className="w-5 h-4">
@@ -266,7 +268,7 @@ export function BrandLogo({ make, active = false }: BrandLogoProps) {
         </span>
       );
 
-    case 'LAND ROVER':
+    case 'LANDROVER':
       return (
         <span className={boxClass} aria-hidden="true">
           <svg viewBox="0 0 28 20" className="w-5 h-4">
@@ -371,7 +373,7 @@ export function BrandLogo({ make, active = false }: BrandLogoProps) {
         </span>
       );
 
-    case 'RENAULT SAMSUNG':
+    case 'RENAULTSAMSUNG':
       return (
         <span className={boxClass} aria-hidden="true">
           <svg viewBox="0 0 28 20" className="w-5 h-4">

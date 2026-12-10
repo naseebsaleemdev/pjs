@@ -19,7 +19,12 @@ import {
 } from 'lucide-react';
 import { BodyType, Vehicle } from '../types/vehicle';
 import { useCurrency } from '../utils/currency';
-import { normalizeBodyType, normalizePlainText } from '../utils/textNormalize';
+import {
+  getMakeComparisonKey,
+  normalizeBodyType,
+  normalizeMakeName,
+  normalizePlainText,
+} from '../utils/textNormalize';
 import { BrandLogo, CountryFlagIcon } from './SidebarIcons';
 
 export type PriceBracket =
@@ -55,8 +60,8 @@ export type SpecialFilter =
 export function matchesMakeFilter(vehicleMake: string, selectedMake: string): boolean {
   if (selectedMake === 'All') return true;
   return (
-    normalizePlainText(vehicleMake).toUpperCase() ===
-    normalizePlainText(selectedMake).toUpperCase()
+    getMakeComparisonKey(vehicleMake) ===
+    getMakeComparisonKey(selectedMake)
   );
 }
 
@@ -223,7 +228,7 @@ const BODY_TYPES: { id: BodyType; label: string; kind: 'car' | 'truck' | 'bus' |
   { id: 'Hatchback', label: 'Hatchback', kind: 'car' },
   { id: 'Coupe', label: 'Coupe', kind: 'car' },
   { id: 'Convertible', label: 'Convertible', kind: 'car' },
-  { id: 'Wagon', label: 'Wagon', kind: 'car' },
+  { id: 'Station Wagon', label: 'Station Wagon', kind: 'car' },
   { id: 'Mini Bus', label: 'Mini Bus', kind: 'bus' },
   { id: 'Machinery', label: 'Machinery', kind: 'gear' },
   { id: 'Forklift', label: 'Forklift', kind: 'gear' },
@@ -283,24 +288,30 @@ export function PortalSidebar({
     setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  // Build case-insensitive make map while preserving actual vehicle casing when present
-  const makeCountsUpper = new Map<string, number>();
-  const canonicalMakeByUpper = new Map<string, string>();
+  // Build canonical-key make map so variants like "MERCEDES BENZ" and "MERCEDES-BENZ" merge into one entry
+  const beforwardKeySet = new Set(BEFORWARD_MAKES.map((m) => getMakeComparisonKey(m)));
+  const makeCountsByKey = new Map<string, number>();
+  const canonicalMakeByKey = new Map<string, string>();
+  const extraMakeDisplayByKey = new Map<string, string>();
 
   vehicles.forEach((v) => {
-    const cleanRaw = normalizePlainText(v.make);
+    const cleanRaw = normalizeMakeName(v.make);
     if (!cleanRaw) return;
-    const upper = cleanRaw.toUpperCase();
-    makeCountsUpper.set(upper, (makeCountsUpper.get(upper) || 0) + 1);
-    if (!canonicalMakeByUpper.has(upper)) {
-      canonicalMakeByUpper.set(upper, cleanRaw);
+    const key = getMakeComparisonKey(cleanRaw);
+    if (!key) return;
+    makeCountsByKey.set(key, (makeCountsByKey.get(key) || 0) + 1);
+    if (!canonicalMakeByKey.has(key)) {
+      canonicalMakeByKey.set(key, cleanRaw);
+    }
+    if (!beforwardKeySet.has(key) && !extraMakeDisplayByKey.has(key)) {
+      extraMakeDisplayByKey.set(key, normalizePlainText(cleanRaw).toUpperCase());
     }
   });
 
-  const extraMakes = Array.from(makeCountsUpper.keys()).filter(
-    (upper) => !BEFORWARD_MAKES.includes(upper)
+  const extraMakes = Array.from(extraMakeDisplayByKey.values()).sort((a, b) =>
+    a.localeCompare(b)
   );
-  const allDisplayMakes = [...BEFORWARD_MAKES, ...extraMakes.sort()];
+  const allDisplayMakes = [...BEFORWARD_MAKES, ...extraMakes];
 
   const yardCounts = vehicles.reduce<Record<string, number>>((acc, v) => {
     acc[v.yardPort] = (acc[v.yardPort] || 0) + 1;
@@ -512,14 +523,15 @@ export function PortalSidebar({
               </button>
             </li>
             {allDisplayMakes.map((upperMake) => {
-              const count = makeCountsUpper.get(upperMake) || 0;
+              const makeKey = getMakeComparisonKey(upperMake);
+              const count = makeCountsByKey.get(makeKey) || 0;
               const isSelected =
                 selectedMake !== 'All' &&
-                normalizePlainText(selectedMake).toUpperCase() === upperMake;
-              const targetMakeValue = canonicalMakeByUpper.get(upperMake) || upperMake;
+                getMakeComparisonKey(selectedMake) === makeKey;
+              const targetMakeValue = canonicalMakeByKey.get(makeKey) || upperMake;
 
               return (
-                <li key={upperMake}>
+                <li key={makeKey || upperMake}>
                   <button
                     type="button"
                     onClick={() =>

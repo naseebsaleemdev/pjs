@@ -26,8 +26,11 @@ const QUICK_BODIES: BodyType[] = [
   'SUV/Crossover',
   'Sedan',
   'Hatchback',
+  'Station Wagon',
   'Coupe',
-  'Van / Mini Van',
+  'Pickup Truck',
+  'Van',
+  'Mini Van',
 ];
 
 export function PortalSearchHero({

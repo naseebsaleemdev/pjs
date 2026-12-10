@@ -52,6 +52,7 @@ import {
 import { dedupeVehicles, sanitizeVehicleDocId } from '../utils/vehicleDedupe';
 import {
   normalizeBodyType,
+  normalizeMakeName,
   normalizeMultilinePlainText,
   normalizePlainText,
 } from '../utils/textNormalize';
@@ -298,7 +299,7 @@ function sanitizeVehicleDocPayload(
   const payload: Record<string, unknown> = {
     id: safeVehicleId,
     stockNo: (normalizePlainText(vehicle.stockNo) || 'PJV-UNIT').slice(0, 40),
-    make: (normalizePlainText(vehicle.make) || 'Japan Export').slice(0, 60),
+    make: (normalizeMakeName(vehicle.make) || 'Japan Export').slice(0, 60),
     model: (normalizePlainText(vehicle.model) || 'Vehicle').slice(0, 80),
     trim: normalizePlainText(vehicle.trim).slice(0, 100),
     year: safeYear,
@@ -463,7 +464,7 @@ function docDataToVehicle(raw: Record<string, unknown>, id: string): Vehicle {
   return {
     id,
     stockNo: normalizePlainText(raw.stockNo || ''),
-    make: normalizePlainText(raw.make || ''),
+    make: normalizeMakeName(raw.make || ''),
     model: normalizePlainText(raw.model || ''),
     trim: normalizePlainText(raw.trim || ''),
     year: Number(raw.year) || 2020,
@@ -1834,7 +1835,13 @@ export async function saveCustomerProfileToFirestore(
 }
 
 export async function recordCustomerLoginInFirestore(
-  user: User
+  user: User,
+  defaults?: {
+    preferredPortId?: string;
+    country?: string;
+    preferredShippingMethod?: ShippingMethod;
+    preferredCurrency?: string;
+  }
 ): Promise<void> {
   if (!user?.uid || isPrimaryOwnerUser(user)) return;
   const safeUid = sanitizeVehicleId(user.uid);
@@ -1860,6 +1867,27 @@ export async function recordCustomerLoginInFirestore(
     const cleanPhotoUrl = String(user.photoURL || existing?.photoUrl || '')
       .trim()
       .slice(0, 500);
+    const resolvedCountry =
+      (existing?.country || defaults?.country || '').trim().slice(0, 80);
+    const resolvedPortId =
+      (existing?.preferredPortId || defaults?.preferredPortId || '')
+        .trim()
+        .slice(0, 80);
+    const resolvedMethod: ShippingMethod =
+      existing?.preferredPortId
+        ? existing.preferredShippingMethod === 'Container (20ft)'
+          ? 'Container (20ft)'
+          : 'Ro-Ro Vessel'
+        : defaults?.preferredShippingMethod === 'Container (20ft)'
+          ? 'Container (20ft)'
+          : 'Ro-Ro Vessel';
+    const resolvedCurrency = (
+      existing?.preferredCurrency ||
+      defaults?.preferredCurrency ||
+      'USD'
+    )
+      .trim()
+      .slice(0, 10);
 
     await setDoc(ref, {
       uid: safeUid,
@@ -1870,14 +1898,11 @@ export async function recordCustomerLoginInFirestore(
       fullName: resolvedName || 'Registered Buyer',
       companyName: (existing?.companyName || '').trim().slice(0, 160),
       phoneWhatsApp: (existing?.phoneWhatsApp || '').trim().slice(0, 60),
-      country: (existing?.country || '').trim().slice(0, 80),
+      country: resolvedCountry,
       consigneeAddress: (existing?.consigneeAddress || '').trim().slice(0, 400),
-      preferredPortId: (existing?.preferredPortId || '').trim().slice(0, 80),
-      preferredShippingMethod:
-        existing?.preferredShippingMethod === 'Container (20ft)'
-          ? 'Container (20ft)'
-          : 'Ro-Ro Vessel',
-      preferredCurrency: (existing?.preferredCurrency || 'USD').trim().slice(0, 10),
+      preferredPortId: resolvedPortId,
+      preferredShippingMethod: resolvedMethod,
+      preferredCurrency: resolvedCurrency,
       favoriteVehicleIds: existing?.favoriteVehicleIds || [],
       loginCount: nextLoginCount,
       firstLoginAt: (existing?.firstLoginAt || nowIso).slice(0, 60),

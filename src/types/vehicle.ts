@@ -11,6 +11,7 @@ export type BodyType =
   | 'Hatchback'
   | 'Coupe'
   | 'Convertible'
+  | 'Station Wagon'
   | 'Wagon'
   | 'Mini Bus'
   | 'Machinery'
