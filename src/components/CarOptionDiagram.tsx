@@ -103,10 +103,20 @@ export function CarOptionDiagram({
             )}
 
             {zone === 'push-start' && (
-              <g>
-                <circle cx="147" cy="64" r="6.5" fill="#DC2626" stroke="#991B1B" strokeWidth="1.4" />
-                <circle cx="147" cy="64" r="3" fill="#FFFFFF" stroke="none" />
-              </g>
+              label.toLowerCase().includes('smart key') ? (
+                <g>
+                  <circle cx="147" cy="64" r="6" fill="#DC2626" fillOpacity="0.24" stroke="#DC2626" strokeWidth="1.4" />
+                  <rect x="19" y="84" width="22" height="32" rx="4" fill="#DC2626" fillOpacity="0.92" stroke="#991B1B" strokeWidth="1.4" />
+                  <circle cx="30" cy="94" r="3" fill="#FFFFFF" stroke="none" />
+                  <rect x="25" y="101" width="10" height="4" rx="1" fill="#FFFFFF" stroke="none" />
+                  <path d="M46 92 Q54 100 46 108 M52 88 Q62 100 52 112" stroke="#DC2626" strokeWidth="1.6" />
+                </g>
+              ) : (
+                <g>
+                  <circle cx="147" cy="64" r="6.5" fill="#DC2626" stroke="#991B1B" strokeWidth="1.4" />
+                  <circle cx="147" cy="64" r="3" fill="#FFFFFF" stroke="none" />
+                </g>
+              )
             )}
 
             {zone === 'airbags' && (
@@ -127,14 +137,34 @@ export function CarOptionDiagram({
             <rect x="64" y="68" width="24" height="9" rx="2" />
             <path d="M62 84 L164 84 L164 96 L62 96 Z" />
             {/* Highlights */}
-            <path
-              d="M50 32 L150 32 L182 58 L50 58 Z"
-              fill="#DC2626"
-              fillOpacity="0.16"
-              stroke="#DC2626"
-              strokeWidth="1.6"
-            />
-            <rect x="122" y="83" width="34" height="12" rx="2" fill="#DC2626" stroke="#991B1B" />
+            {label.toLowerCase().includes('keyless') ? (
+              <g>
+                <rect
+                  x="61"
+                  y="65"
+                  width="30"
+                  height="15"
+                  rx="3"
+                  fill="#DC2626"
+                  fillOpacity="0.9"
+                  stroke="#991B1B"
+                  strokeWidth="1.5"
+                />
+                <circle cx="84" cy="72.5" r="2.2" fill="#FFFFFF" stroke="none" />
+                <path d="M96 66 Q103 72.5 96 79 M101 63 Q110 72.5 101 82" stroke="#DC2626" strokeWidth="1.6" />
+              </g>
+            ) : (
+              <>
+                <path
+                  d="M50 32 L150 32 L182 58 L50 58 Z"
+                  fill="#DC2626"
+                  fillOpacity="0.16"
+                  stroke="#DC2626"
+                  strokeWidth="1.6"
+                />
+                <rect x="122" y="83" width="34" height="12" rx="2" fill="#DC2626" stroke="#991B1B" />
+              </>
+            )}
           </g>
         )}
 
@@ -259,6 +289,18 @@ export function CarOptionDiagram({
             {zone === 'front-aero-grille' && (
               label.toLowerCase().includes('front camera') ? (
                 <circle cx="120" cy="64" r="7" fill="#DC2626" stroke="#991B1B" />
+              ) : label.toLowerCase().includes('safety sense') ? (
+                <g>
+                  <polygon points="120,25 112,37 128,37" fill="#DC2626" stroke="#991B1B" strokeWidth="1.3" />
+                  <circle cx="120" cy="64" r="6" fill="#DC2626" stroke="#991B1B" strokeWidth="1.4" />
+                  <path d="M104 42 Q120 35 136 42 M98 104 Q120 97 142 104" stroke="#DC2626" strokeWidth="1.5" />
+                </g>
+              ) : label.toLowerCase().includes('front grille') ? (
+                <g>
+                  <rect x="90" y="56" width="60" height="16" rx="3" fill="#DC2626" fillOpacity="0.28" stroke="#DC2626" strokeWidth="2.2" />
+                  <line x1="94" y1="61" x2="146" y2="61" stroke="#DC2626" strokeWidth="1.5" />
+                  <line x1="94" y1="67" x2="146" y2="67" stroke="#DC2626" strokeWidth="1.5" />
+                </g>
               ) : label.toLowerCase().includes('grill') ? (
                 <rect x="82" y="53" width="76" height="36" rx="4" fill="#DC2626" fillOpacity="0.25" stroke="#DC2626" strokeWidth="2.4" />
               ) : (

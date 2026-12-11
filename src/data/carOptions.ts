@@ -26,7 +26,7 @@ export const CAR_OPTION_CATEGORIES: CarOptionCategory[] = [
         locationInCar:
           'Steering wheel right spoke switches & front grille radar sensor.',
         diagramZone: 'steering-wheel',
-        aliases: ['acc', 'adaptive cruise', 'radar cruise', 'propilot', 'safety sense'],
+        aliases: ['acc', 'adaptive cruise', 'radar cruise', 'propilot'],
       },
       {
         label: 'Air Conditioner',
@@ -92,6 +92,15 @@ export const CAR_OPTION_CATEGORIES: CarOptionCategory[] = [
           'dual zone climate',
           'rear a/c',
         ],
+      },
+      {
+        label: 'Keyless Entry',
+        whatItIs:
+          'Remote fob locking and touch-sensor exterior door handles allowing cabin entry without inserting a blade key.',
+        locationInCar:
+          'Driver and front passenger exterior door handles & remote fob receiver.',
+        diagramZone: 'door-window',
+        aliases: ['keyless entry', 'remote keyless', 'smart entry', 'intelligent key'],
       },
       {
         label: 'Left Side Power Slide Door',
@@ -181,7 +190,16 @@ export const CAR_OPTION_CATEGORIES: CarOptionCategory[] = [
         locationInCar:
           'Dashboard ignition button beside the steering wheel column.',
         diagramZone: 'push-start',
-        aliases: ['push start', 'smart key', 'smart entry', 'keyless start'],
+        aliases: ['push start', 'keyless start', 'push button start'],
+      },
+      {
+        label: 'Smart Key',
+        whatItIs:
+          'Proximity transponder fob allowing passive door unlocking and engine start while the key stays in your pocket.',
+        locationInCar:
+          'Steering column immobilizer receiver, door request button & proximity fob.',
+        diagramZone: 'push-start',
+        aliases: ['smart key', 'proximity key', 'keyless go'],
       },
       {
         label: 'Steering Switch',
@@ -340,6 +358,15 @@ export const CAR_OPTION_CATEGORIES: CarOptionCategory[] = [
         aliases: ['fog light', 'fog lights', 'fog lamp'],
       },
       {
+        label: 'Front Grille',
+        whatItIs:
+          'Factory chrome, sport mesh, or upgraded radiator front grille assembly framing the front fascia.',
+        locationInCar:
+          'Center upper front bumper between left and right headlamps.',
+        diagramZone: 'front-aero-grille',
+        aliases: ['front grille', 'front grill', 'chrome grille', 'sport grille'],
+      },
+      {
         label: 'HID Light',
         whatItIs:
           'High-Intensity Discharge (Xenon) projector headlamps for bright nighttime visibility.',
@@ -424,7 +451,7 @@ export const CAR_OPTION_CATEGORIES: CarOptionCategory[] = [
         locationInCar:
           'Above rear license plate / tailgate handle recess.',
         diagramZone: 'tailgate',
-        aliases: ['back camera', 'reverse camera', 'reverse cam', 'rear camera'],
+        aliases: ['back camera', 'reverse camera', 'reverse cam'],
       },
       {
         label: 'Front Camera',
@@ -434,6 +461,15 @@ export const CAR_OPTION_CATEGORIES: CarOptionCategory[] = [
           'Embedded inside the front radiator grille emblem housing.',
         diagramZone: 'front-aero-grille',
         aliases: ['front camera'],
+      },
+      {
+        label: 'Rear Camera',
+        whatItIs:
+          'Rearward wide-angle parking camera feeding a live view behind the vehicle when reversing.',
+        locationInCar:
+          'Above rear license plate recess or tailgate garnish molding.',
+        diagramZone: 'tailgate',
+        aliases: ['rear camera', 'rear view camera', 'rearview camera'],
       },
       {
         label: 'Side Camera',
@@ -461,6 +497,15 @@ export const CAR_OPTION_CATEGORIES: CarOptionCategory[] = [
           'Integrated brake stability controller & wheel sensors.',
         diagramZone: 'wheels',
         aliases: ['esc', 'vsc', 'stability control', 'pre-collision', 'collision mitigation', 'pre-crash'],
+      },
+      {
+        label: 'Toyota Safety Sense',
+        whatItIs:
+          'Toyota active driver-assistance suite combining pre-collision braking, lane alert, auto high beam, and radar cruise.',
+        locationInCar:
+          'Upper center windshield forward camera & front grille radar emblem.',
+        diagramZone: 'front-aero-grille',
+        aliases: ['toyota safety sense', 'safety sense', 'tss'],
       },
     ],
   },
@@ -582,7 +627,7 @@ export function doesFeatureMatchOption(
     return false;
   }
   if (
-    option.label === 'Back Camera' &&
+    (option.label === 'Back Camera' || option.label === 'Rear Camera') &&
     (normFeature.includes('around view') || normFeature.includes('360'))
   ) {
     return false;

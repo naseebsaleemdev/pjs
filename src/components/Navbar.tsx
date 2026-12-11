@@ -105,7 +105,7 @@ export function Navbar({
     },
     {
       route: { name: 'used-cars' },
-      label: 'Used Cars',
+      label: 'Find Car',
       active: isRoute('used-cars') || isRoute('car') || isRoute('compare'),
       icon: Car,
     },
@@ -228,7 +228,7 @@ export function Navbar({
                   : 'hover:underline underline-offset-4 decoration-[#B91C1C]/40'
               }`}
             >
-              Used Cars
+              Find Car
             </button>
             <button
               type="button"
