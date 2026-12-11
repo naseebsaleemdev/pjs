@@ -42,6 +42,7 @@ import {
   HelpCenterPage,
 } from './components/FooterSupportPages';
 import { HeroSlider } from './components/HeroSlider';
+import { HomeFaqSection } from './components/HomeFaqSection';
 import { HowToBuyPage } from './components/HowToBuyPage';
 import { InquiryDrawer } from './components/InquiryDrawer';
 import { Navbar } from './components/Navbar';
@@ -2319,6 +2320,12 @@ export default function App() {
             />
 
             <ClientTrustCarousel />
+
+            <HomeFaqSection
+              selectedPort={selectedPort}
+              onNavigate={navigate}
+              onOpenInquiry={() => setIsInquiryOpen(true)}
+            />
           </>
         )}
 
